@@ -93,6 +93,7 @@ export function createEpubReadingSession(input:{runtime:SessionRuntime;restore:R
   setProjectionEnabled(enabled:boolean){projectionEnabled=enabled;if(enabled){for(const entry of contents.values())ensureProjection(entry.contents);}else{for(const entry of projections.values())entry.off();projections.clear();}},
   async restoreTo(snapshot:ReadingProgressSnapshot,reason:RestoreReason){
    if(!active())return;transaction?.abort();const current=new AbortController();transaction=current;
+   const priorLocation=restore.lastConfirmed()?.location;
    gen=restore.begin(snapshot,reason);input.onPhase();const signal=current.signal;
    try{
     await bounded(current,'engine-ready',()=>runtime.ready());
@@ -138,7 +139,16 @@ export function createEpubReadingSession(input:{runtime:SessionRuntime;restore:R
      });
     }
     signal.throwIfAborted();
-    const confirmed=restore.lastConfirmed();
+    let confirmed=restore.lastConfirmed();
+    // A jump often carries the old UI percentage until the exact destination
+    // is proved. Recalculate for that destination, not the viewport's start.
+    if(isCfi&&confirmed&&priorLocation&&priorLocation!==confirmed.location){
+     const percentage=runtime.percentage(confirmed.location);
+     if(Number.isFinite(percentage)){
+      const updated={...confirmed,percentage:Math.max(0,Math.min(100,percentage))};
+      if(restore.confirmProgress(gen,updated))confirmed=updated;
+     }
+    }
     if(confirmed)input.onProgress(confirmed,true);input.onPhase();
    }catch(error){
     if(active()&&transaction===current){

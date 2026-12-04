@@ -31,7 +31,7 @@ it('rebinds newly loaded lifetimes before readiness and confirms no intermediate
  expect(rebind).toHaveBeenCalledTimes(1);expect(session.phase()).toBe('restoring');events.get('relocated')?.({start:{cfi},end:{cfi}});expect(progress).not.toHaveBeenCalled();release();await loading;expect(session.phase()).toBe('ready');session.dispose();iframe.remove();
 });
 
-function restoreFixture(options:{initialReport?:boolean;finalReport?:boolean;ready?:()=>Promise<unknown>;displayDelay?:number;isAnchorVisible?:(cfi:string)=>boolean}={}){
+function restoreFixture(options:{initialReport?:boolean;finalReport?:boolean;ready?:()=>Promise<unknown>;displayDelay?:number;percentage?:(cfi:string)=>number;isAnchorVisible?:(cfi:string)=>boolean}={}){
  const anchor={location:'epubcfi(/6/2!/4/2/1:12)',percentage:42};
  const start='epubcfi(/6/2!/4/2/1:0)',end='epubcfi(/6/2!/4/2/1:30)';
  const events=new Map<string,(value:unknown)=>void>();let displays=0;
@@ -39,7 +39,7 @@ function restoreFixture(options:{initialReport?:boolean;finalReport?:boolean;rea
  const port:any={views:()=>[],manager:{settings:{}},geometry:()=>({buffer:1200}),display:async()=>{
   if(++displays===1){if(options.displayDelay)await new Promise(resolve=>setTimeout(resolve,options.displayDelay));events.get('rendered')?.({});if(options.initialReport)emit();}
  },reportLocation:()=>{if(options.finalReport)emit();},nextFrame:()=>new Promise(resolve=>setTimeout(resolve,16))};
- const runtime:any={port,ready:options.ready??(async()=>{}),on:(n:string,f:(value:unknown)=>void)=>events.set(n,f),off:(n:string)=>events.delete(n),content:{register:()=>{},deregister:()=>{}},percentage:()=>40,isAnchorVisible:options.isAnchorVisible};
+ const runtime:any={port,ready:options.ready??(async()=>{}),on:(n:string,f:(value:unknown)=>void)=>events.set(n,f),off:(n:string)=>events.delete(n),content:{register:()=>{},deregister:()=>{}},percentage:options.percentage??(()=>40),isAnchorVisible:options.isAnchorVisible};
  const restore=createReadingRestoreController(),onProgress=vi.fn(),session=createEpubReadingSession({runtime,restore,onPhase:()=>{},onProgress,onContents:()=>()=>{},onScroll:()=>{}});
  return {anchor,restore,session,onProgress,emit};
 }
@@ -133,4 +133,31 @@ it('does not dispatch an exact native display before its matching chapter can be
   expect(order).toEqual(['1','validated',saved.location]);
   expect(restore.lastConfirmed()).toEqual(saved);
  }finally{session.dispose();vi.useRealTimers();}
+});
+
+it('recalculates percentage for a new exact jump but keeps the same saved anchor on reflow',async()=>{
+ const percentage=vi.fn(()=>61);
+ const {anchor,restore,session,onProgress}=restoreFixture({finalReport:true,percentage});
+ const previous={location:'epubcfi(/6/2!/4/2/1:0)',percentage:0};
+ try{
+  restore.seedConfirmed(previous);
+  await session.restoreTo({...anchor,percentage:previous.percentage},'initial');
+  const exact={...anchor,percentage:61};
+  expect(restore.lastConfirmed()).toEqual(exact);
+  expect(onProgress).toHaveBeenLastCalledWith(exact,true);
+  expect(percentage).toHaveBeenCalledExactlyOnceWith(exact.location);
+  percentage.mockReturnValue(5);
+  await session.restoreTo(exact,'flow');
+  expect(restore.lastConfirmed()).toEqual(exact);
+  expect(percentage).toHaveBeenCalledTimes(1);
+ }finally{session.dispose();}
+});
+
+it('retains the supplied percentage if the exact destination is not yet indexed',async()=>{
+ const {anchor,restore,session}=restoreFixture({finalReport:true,percentage:()=>NaN});
+ try{
+  restore.seedConfirmed({location:'epubcfi(/6/2!/4/2/1:0)',percentage:0});
+  await session.restoreTo(anchor,'initial');
+  expect(restore.lastConfirmed()).toEqual(anchor);
+ }finally{session.dispose();}
 });
