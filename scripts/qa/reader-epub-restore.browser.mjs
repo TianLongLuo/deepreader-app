@@ -90,7 +90,15 @@ export async function runEpubReadingRestoreQA(page, base = 'http://127.0.0.1:301
       const restored = await evidence();
       assert(restored.progress?.location === anchor && restored.alerts.length === 0,
         'Restore changed the verified source anchor', {name, anchor, restored});
-      scenarios.push({name, restored: true});
+      // Merely opening the new Aa disclosure must not remount or navigate the book.
+      await reader.getByRole('button',{name:'展开阅读工具栏',exact:true}).press('Enter');
+      const aa=reader.getByRole('button',{name:'字体与版式',exact:true});
+      await aa.click();
+      assert(await reader.getByLabel('阅读方式',{exact:true}).inputValue()===flow,'Aa displayed the wrong flow',{name,flow});
+      await reader.getByRole('button',{name:'关闭字体与版式',exact:true}).click();
+      await aa.press('Escape');
+      assert((await evidence()).progress?.location===anchor,'Chrome changed the reading position',{name,anchor});
+      scenarios.push({name, restored: true, chromePreservedPosition:true});
     }
 
     for (const [name, badAnchor, button, chapterId, expectedPrefix] of [

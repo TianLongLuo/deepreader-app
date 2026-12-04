@@ -1,8 +1,11 @@
+export type ReadingSpread='auto'|'single'|'double';
 export type ReadingFlow='paginated'|'vertical';
 export type ViewportRect={left:number;top:number;right:number;bottom:number};
 export type ReadingWindowGeometry={axis:'horizontal'|'vertical';visible:ViewportRect;neighborhood:ViewportRect;screenStep:number;buffer:number};
-export function readingFlowOptions(flow:ReadingFlow):{manager:'continuous';flow:'paginated'|'scrolled-continuous';spread:'auto'|'none'}{
- return {manager:'continuous',flow:flow==='vertical'?'scrolled-continuous':'paginated',spread:flow==='vertical'?'none':'auto'};
+export function readingFlowOptions(flow:ReadingFlow,spread:ReadingSpread='auto'):{manager:'continuous';flow:'paginated'|'scrolled-continuous';spread:'auto'|'none';minSpreadWidth?:number}{
+ if(flow==='vertical'||spread==='single')return {manager:'continuous',flow:flow==='vertical'?'scrolled-continuous':'paginated',spread:'none'};
+ // Native epub.js measures its actual stage, not the device's screen. Even an explicit double layout remains single in a narrow pane.
+ return {manager:'continuous',flow:'paginated',spread:'auto',minSpreadWidth:spread==='double'?840:1040};
 }
 export function readingWindowGeometry(input:{flow:ReadingFlow;readingRect:ViewportRect;browserRect:ViewportRect;scrollRect?:ViewportRect;layoutDelta?:number}):ReadingWindowGeometry|null{
  const clips=[input.readingRect,input.browserRect,...(input.scrollRect?[input.scrollRect]:[])];

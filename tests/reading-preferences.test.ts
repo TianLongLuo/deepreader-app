@@ -4,7 +4,7 @@ import {act,cleanup,renderHook} from '@testing-library/react';
 import {createElement} from 'react';
 import {renderToString} from 'react-dom/server';
 import {readReadingPreferences,writeReadingPreferences,useReadingPreferences} from '@/components/reader/reading-preferences';
-const defaults={flow:'paginated',semanticFlip:false,autoPronounce:false,targets:{en:'en',es:'en'}};
+const defaults={bookFont:'serif',pageWidth:'comfortable',spread:'auto',pageTurn:'curl',flow:'paginated',semanticFlip:false,autoPronounce:false,targets:{en:'en',es:'en'}};
 afterEach(()=>{cleanup();vi.restoreAllMocks();localStorage.clear();});
 it('keeps new account preferences separate from legacy dictionary and theme keys',()=>{
  const values=new Map([['reader-preferences','legacy'],['deepreader:dictionary-expanded:alice','false']]),storage={getItem:(k:string)=>values.get(k)??null,setItem:(k:string,v:string)=>{values.set(k,v);}};
@@ -13,7 +13,7 @@ it('keeps new account preferences separate from legacy dictionary and theme keys
 });
 it.each(['bad JSON','{"version":2,"preferences":{}}','{"version":1,"preferences":{"flow":"sideways","semanticFlip":true,"targets":{"en":"en","es":"en"}}}'])('ignores malformed versioned preferences',stored=>expect(readReadingPreferences('malformed',{getItem:()=>stored})).toEqual(defaults));
 it('isolates source-language targets and account changes without copying the previous account',()=>{
- const h=renderHook(({userId})=>useReadingPreferences(userId),{initialProps:{userId:'pref-alice'}});act(()=>{h.result.current.setFlow('vertical');h.result.current.setSemanticFlip(true);h.result.current.setTarget('en','zh');h.result.current.setTarget('es','es');});expect(h.result.current.preferences).toEqual({flow:'vertical',semanticFlip:true,autoPronounce:false,targets:{en:'zh',es:'es'}});h.rerender({userId:'pref-bob'});expect(h.result.current.preferences).toEqual(defaults);h.rerender({userId:'pref-alice'});expect(h.result.current.preferences.flow).toBe('vertical');
+ const h=renderHook(({userId})=>useReadingPreferences(userId),{initialProps:{userId:'pref-alice'}});act(()=>{h.result.current.setFlow('vertical');h.result.current.setSemanticFlip(true);h.result.current.setTarget('en','zh');h.result.current.setTarget('es','es');});expect(h.result.current.preferences).toEqual({...defaults,flow:'vertical',semanticFlip:true,autoPronounce:false,targets:{en:'zh',es:'es'}});h.rerender({userId:'pref-bob'});expect(h.result.current.preferences).toEqual(defaults);h.rerender({userId:'pref-alice'});expect(h.result.current.preferences.flow).toBe('vertical');
 });
 it('remains usable in memory when browser storage throws SecurityError',()=>{
  vi.spyOn(Storage.prototype,'getItem').mockImplementation(()=>{throw new DOMException('blocked','SecurityError');});vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new DOMException('blocked','SecurityError');});

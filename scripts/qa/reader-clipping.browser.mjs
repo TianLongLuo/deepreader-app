@@ -2,7 +2,11 @@
 export async function runReaderClippingQA(page,outputDir){
  const base='http://127.0.0.1:3018',results=[];
  const ready=()=>page.waitForFunction(()=>document.querySelector('[data-reading-phase]')?.dataset.readingPhase==='ready',{},{timeout:10000});
- const tools=async()=>{const width=page.viewportSize().width;await page.mouse.move(width/2,300);await page.mouse.move(width/2,2);await page.waitForTimeout(80);if(await page.getByLabel('阅读方式').isHidden())await page.getByRole('button',{name:'展开阅读工具栏',exact:true}).press('Enter');};
+ const tools=async()=>{
+  if(await page.locator('[data-reader-toolbar]').getAttribute('data-reader-toolbar')==='hidden')await page.getByRole('button',{name:'展开阅读工具栏',exact:true}).press('Enter');
+  const aa=page.getByRole('button',{name:'字体与版式',exact:true});
+  if(await aa.getAttribute('aria-expanded')!=='true')await aa.click();
+ };
  const measure=()=>page.evaluate(()=>({phase:document.querySelector('[data-reading-phase]').dataset.readingPhase,anchor:qa.savedProgress().location,frames:[...document.querySelectorAll('iframe')].filter(f=>f.contentDocument?.querySelector('#p0')).map(f=>{const d=f.contentDocument,r=d.createRange();r.selectNodeContents(d.querySelector('#p0'));return {frame:f.getBoundingClientRect().width,body:d.body.getBoundingClientRect().width,maxRight:Math.max(...[...r.getClientRects()].map(r=>r.right))};})}));
  const assertWidth=async(label)=>{await ready();const actual=await measure();if(!actual.frames.length||actual.frames.some(f=>Math.abs(f.frame-f.body)>1||f.maxRight>f.frame+1))throw new Error(label+' clipped: '+JSON.stringify(actual));return actual;};
  // Reflow and fixed-layout books, with continuous/paginated behavior left native.

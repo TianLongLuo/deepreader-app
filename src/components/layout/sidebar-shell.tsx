@@ -17,11 +17,13 @@ export default function SidebarShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => {
     const dismiss = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {setMobileOpen(false);toggle.current?.focus();}
+      if (mobileOpen && event.key === "Escape") {setMobileOpen(false);toggle.current?.focus();}
     };
     window.addEventListener("keydown", dismiss);
     return () => window.removeEventListener("keydown", dismiss);
-  }, []);
+  }, [mobileOpen]);
+
+  if(pathname.startsWith("/reader/")) return null;
 
   return (
     <>

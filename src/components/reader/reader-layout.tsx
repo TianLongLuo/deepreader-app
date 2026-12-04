@@ -49,7 +49,11 @@ import { useReaderStore } from '@/hooks/use-reader-store';
 import { cn } from '@/lib/utils';
 import ExplanationPanel from './explanation-panel';
 import PdfOriginalView from './pdf-original-view';
-import ReaderToolbar from './reader-toolbar';
+import ReaderToolbar,{requestReaderChrome} from './reader-toolbar';
+import {createBookPageTurn} from './book-page-turn';
+import {BookAppearanceControls} from './book-appearance-controls';
+import {installBookSurfaceInput,markBookWhitespace,paragraphHandleHit,paperBlankTurn} from './book-surface-input';
+import {bookReaderGutter,bookFontFamily,bookSingleMeasure,bookTypographyCss} from './epub-reader-presentation';
 import MeaningGroupControl from './meaning-group-control';
 import {useMeaningGroupReading} from '@/hooks/use-meaning-group-reading';
 import { formatPdfPageLocation, parsePdfPageLocation, pdfPageProgress } from './pdf-location';
@@ -187,7 +191,7 @@ type RenditionLike = {
   on?: (event: string, callback: (value: {start?:{cfi?:string;percentage?:number;index?:number};end?:unknown}) => void) => void;
   book?: {
     ready?: Promise<unknown>;
-    loaded?: { metadata?: Promise<{language?:string;layout?:string}> };
+    loaded?: { metadata?: Promise<{language?:string;layout?:string}>; displayOptions?:Promise<{fixedLayout?:string}> };
     locations?: { generate: (chars: number) => Promise<unknown>; percentageFromCfi: (cfi: string) => number };
     section: {
       (target: string): { href: string; index: number } | null;
@@ -256,14 +260,14 @@ const INTERACTIVE_PARAGRAPH_CSS = `
 
   html:not([data-reader-semantic-flip='true']) [data-reader-interactive='true'][data-reader-hovered='true'] {
     background: rgba(0, 122, 255, 0.10) !important;
-    box-shadow: inset 0 0 0 1px rgba(234, 88, 12, 0.24);
+    box-shadow: inset 0 0 0 1px rgba(0, 122, 255, 0.22);
   }
 
   html:not([data-reader-semantic-flip='true']) [data-reader-interactive='true'][data-reader-active='true'] {
     background: rgba(0, 122, 255, 0.16) !important;
     box-shadow:
-      inset 0 0 0 1px rgba(234, 88, 12, 0.38),
-      0 8px 24px rgba(154, 52, 18, 0.10);
+      inset 0 0 0 1px rgba(0, 122, 255, 0.32),
+      0 8px 24px rgba(0, 52, 110, 0.08);
   }
 
   html[data-reader-semantic-flip='true'] [data-reader-interactive='true'] {
@@ -338,14 +342,17 @@ function buildThemeDefinition(theme: ReaderTheme) {
   }
 }
 
-function getReaderTheme(theme: ReaderTheme) {
+// Disable react-reader's second keyboard navigation path; the real owner is turnPage.
+const ignoreNativeReaderKey=()=>{};
+function getReaderTheme(theme: ReaderTheme,gutter=epubReaderGutter) {
   return {
     ...ReactReaderStyle,
     readerArea: {
       ...ReactReaderStyle.readerArea,
       backgroundColor: theme==='dark'?'#171717':theme==='sepia'?'#f5efdf':'#fcfcfa',
     },
-    reader: {...ReactReaderStyle.reader,left:epubReaderGutter,right:epubReaderGutter},
+    titleArea:{...ReactReaderStyle.titleArea,display:'none'},
+    reader: {...ReactReaderStyle.reader,left:gutter,right:gutter,top:'max(24px,env(safe-area-inset-top))',bottom:'max(18px,env(safe-area-inset-bottom))'},
     arrow: {...ReactReaderStyle.arrow,display:'none'},
   };
 }
@@ -1085,7 +1092,9 @@ export default function ReaderLayout({
   const [readingPhase,setReadingPhase]=useState(restore.phase());
   const readingPreferences=useReadingPreferences(currentUser.id),aiEpoch=useReadingAIEpoch(currentUser.id);
   const {onLookup:pronounceLookup,play:playLookup,stop:stopLookup,notice:lookupSpeechNotice}=useLookupPronunciation(readingPreferences.preferences.autoPronounce);
-  const [flow,setFlow]=useState<ReadingFlow>('paginated');
+  const {bookFont,spread,pageWidth,pageTurn}=readingPreferences.preferences;
+  const [paper,setPaper]=useState(()=>({spread,pageWidth}));
+  const [flow,setFlow]=useState<ReadingFlow>(()=>readingPreferences.preferences.flow);
   const [fixedLayout,setFixedLayout]=useState(false);
   const flowRef=useRef(flow);flowRef.current=fixedLayout?'paginated':flow;
   const sessionRef=useRef<EpubSession|null>(null);
@@ -1114,8 +1123,8 @@ export default function ReaderLayout({
   const epubContentsRef = useRef<EpubContents[]>([]);
   const entriesRef = useRef<ReadingEntry[]>([]);
   useEffect(()=>{entriesRef.current = entries;},[entries]);
-  const typographyRef = useRef({fontSize,lineHeight});
-  useEffect(()=>{typographyRef.current = {fontSize,lineHeight};},[fontSize,lineHeight]);
+  const typographyRef=useRef({fontSize,lineHeight,bookFont});
+  typographyRef.current={fontSize,lineHeight,bookFont};
   const [location, setLocation] = useState<string | number>(0);
   const [epubPercentage, setEpubPercentage] = useState(0);
   const [selectedParagraph, setSelectedParagraph] = useState<{
@@ -1195,6 +1204,32 @@ export default function ReaderLayout({
   useEffect(()=>{if(!toolsOpen||showDetailed||effectiveFlip)stopLookup();},[toolsOpen,showDetailed,effectiveFlip,stopLookup]);
   const flipModeRef=useRef(effectiveFlip);flipModeRef.current=effectiveFlip;
   const readyRef=useRef(readingReady);readyRef.current=readingReady;
+  const bookSurfaceRef=useRef<HTMLDivElement>(null);
+  const turnRef=useRef<(direction:-1|1)=>void>(()=>{});
+  const currentInput=useRef({pageTurn,fixedLayout,studyOpen:false,overlayOpen:false});
+  currentInput.current={pageTurn,fixedLayout,studyOpen:toolsOpen||showDetailed,overlayOpen:drawerOpen||utilityOpen};
+  const [pageMotion]=useState(()=>createBookPageTurn({
+    surface:()=>bookSurfaceRef.current,
+    enabled:()=>readyRef.current&&!currentInput.current.fixedLayout&&flowRef.current==='paginated'&&!currentInput.current.overlayOpen&&!currentInput.current.studyOpen,
+    style:()=>currentInput.current.pageTurn,
+    onTurn:direction=>direction<0?renditionRef.current?.prev():renditionRef.current?.next(),
+  }));
+  const dismissSurface=()=>{setDrawerOpen(false);setUtilityOpen(false);if(!useReaderStore.getState().studyPinned){setToolsOpen(false);setShowDetailed(false);setSelectedParagraph(null);}};
+  const bindSurfaceInput=(doc:Document,within:()=>Element|null)=>installBookSurfaceInput(doc,{
+    within,turn:direction=>turnRef.current(direction),busy:()=>currentInput.current.overlayOpen||currentInput.current.studyOpen,
+    blank:event=>{
+      const surface=bookSurfaceRef.current?.getBoundingClientRect(),frame=doc.defaultView?.frameElement?.getBoundingClientRect();
+      const edge=surface?paperBlankTurn(flowRef.current,event.clientX+(frame?.left??0),event.clientY+(frame?.top??0),surface):0;
+      if(edge)turnRef.current(edge);else requestReaderChrome('toggle');
+    },dismiss:dismissSurface,escape:()=>{dismissSurface();requestReaderChrome('hide');},
+  });
+  useEffect(()=>{
+    const host=containerRef.current;if(!host)return;
+    const offInput=bindSurfaceInput(host.ownerDocument,()=>host.querySelector('[data-reading-body]'));
+    const offEdges=pageMotion.bindEdges(host);
+    return ()=>{offInput();offEdges();pageMotion.cancel();};
+  },[pageMotion]);
+  useEffect(()=>{pageMotion.cancel();},[pageMotion,flow,fixedLayout,paper,epubAttempt,pageTurn]);
   const flipDomain={documentId:document.id,sourceLanguage,targetLanguage:readingPreferences.preferences.targets[sourceLanguage],aiEpoch};
   const flipDomainRef=useRef(flipDomain);flipDomainRef.current=flipDomain;
   const pdfProjections=useRef(new Map<Element,{projection:TextProjection;off:()=>void}>());
@@ -1261,11 +1296,13 @@ export default function ReaderLayout({
   );
 
   const registerThemes = useCallback((rendition: RenditionLike) => {
+    // A fixed-layout EPUB owns its page colors and glyph metrics. Only the surrounding paper changes.
+    if(fixedLayout)return;
     rendition.themes.register('light', buildThemeDefinition('light'));
     rendition.themes.register('dark', buildThemeDefinition('dark'));
     rendition.themes.register('sepia', buildThemeDefinition('sepia'));
     rendition.themes.select(theme);
-  }, [theme]);
+  }, [theme,fixedLayout]);
 
   const clearUnderlineAnnotations = useCallback(() => {
     domUnderlineSpansRef.current.forEach((span) => {
@@ -1585,11 +1622,13 @@ export default function ReaderLayout({
           return;
         }
 
-        if(flipModeRef.current){event.preventDefault();event.stopPropagation();flipClick(contents.document,event.clientX,event.clientY,element,contents);return;}
-        if (contents.document.documentElement.dataset.readerSelectionConsumed === 'true' || (contents.window.getSelection()?.rangeCount&&readOriginalSelection(contents.window.getSelection()!.getRangeAt(0)).trim())) return;
+        if (event.defaultPrevented||event.shiftKey||event.ctrlKey||event.altKey||event.metaKey||contents.document.documentElement.dataset.readerSelectionConsumed === 'true'||!canFlipPointer(contents.document))return;
+        const hit=wordAtPoint(contents.document,event.clientX,event.clientY,element);
+        if(!hit&&(flipModeRef.current||!paragraphHandleHit(element.getClientRects(),event.clientX,event.clientY))){markBookWhitespace(event);return;}
         event.preventDefault();
         event.stopPropagation();
-        const hit=wordAtPoint(contents.document,event.clientX,event.clientY,element);
+        requestReaderChrome('hide');
+        if(flipModeRef.current){if(hit&&readyRef.current){const occurrence=occurrenceFrom(hit.originalRange,contents);if(occurrence)flipRef.current?.click(occurrence);}return;}
         if(hit){
           const frame=(contents.window.frameElement as Element|null)?.getBoundingClientRect();
           const wordCfi=contents.cfiFromRange(hit.originalRange);
@@ -1608,7 +1647,7 @@ export default function ReaderLayout({
       const now=Date.now();if(now-lastWheelNavigationAtRef.current<WHEEL_PAGE_TURN_COOLDOWN_MS){event.preventDefault();return;}
       const rendition=renditionRef.current;if(!rendition)return;
       lastWheelNavigationAtRef.current=now;event.preventDefault();
-      if(event.deltaY>0)rendition.next();else rendition.prev();
+      turnRef.current(event.deltaY>0?1:-1);
     };
     contents.document.addEventListener('wheel',wheel,{passive:false});
     return ()=>contents.document.removeEventListener('wheel',wheel);
@@ -1944,16 +1983,16 @@ export default function ReaderLayout({
     if(attemptedAnchor?.location&&url.searchParams.get('location')===attemptedAnchor.location){url.searchParams.delete('location');window.history.replaceState(window.history.state,'',url);}
     retryRestore({anchor,reason:'initial'});
   };
-  const changeFlow=(next:ReadingFlow)=>{
-    if(next===flowRef.current||fixedLayout)return;
+  const changeFlow=(next:ReadingFlow,nextPaper={spread,pageWidth})=>{
+    if(document.fileType!=='EPUB'||fixedLayout||(next===flowRef.current&&paper.spread===nextPaper.spread&&paper.pageWidth===nextPaper.pageWidth))return;
     const anchor=restore.lastConfirmed()??initialAnchorRef.current;
     restore.begin(anchor,'flow');setReadingReady(false);setReadingPhase('restoring');
     initialAnchorRef.current=anchor;retryReasonRef.current='flow';setRestoreFailure(null);
     sessionRef.current?.dispose();sessionRef.current=null;epubContentsRef.current=[];
     clearUnderlineAnnotations();closeExplanationPanel();setToolsOpen(false);setShowDetailed(false);
-    flowRef.current=next;setFlow(next);
+    pageMotion.cancel();flowRef.current=next;setPaper(nextPaper);setFlow(next);
   };
-  useEffect(()=>{if(!fixedLayout&&readingPreferences.preferences.flow!==flowRef.current)changeFlow(readingPreferences.preferences.flow);},[readingPreferences.preferences.flow,fixedLayout]);
+  useEffect(()=>{changeFlow(readingPreferences.preferences.flow,{spread,pageWidth});},[readingPreferences.preferences.flow,spread,pageWidth,fixedLayout]);
   const getRendition = (rendition: RenditionLike) => {
     sessionRef.current?.dispose();epubContentsRef.current=[];renditionRef.current=rendition;registerThemes(rendition);
     // The installed runtime returns a Views collection, contrary to its public .d.ts.
@@ -2036,10 +2075,12 @@ export default function ReaderLayout({
       onScroll:()=>{notifyGeometry();if(!useReaderStore.getState().studyPinned){setToolsOpen(false);setShowDetailed(false);closeExplanationPanel();}},
       onContents:contents=>{
         const owned:Array<()=>void>=[],own=(off:()=>void)=>owned.push(off);notifyGeometry();epubContentsRef.current=[...epubContentsRef.current.filter(c=>c.document!==contents.document),contents];
-        contents.addStylesheetCss('body,p,li{font-size:'+typographyRef.current.fontSize+'px !important;line-height:'+typographyRef.current.lineHeight+' !important;}','reader-typography');
+        if(!fixedLayout)contents.addStylesheetCss(bookTypographyCss(typographyRef.current),'reader-typography');
+        own(bindSurfaceInput(contents.document,()=>contents.document.documentElement));
+        if(!fixedLayout&&flowRef.current==='paginated')own(pageMotion.bind(contents.document));
         if(!fixedLayout){contents.addStylesheetCss(compactEpubCss,'reader-compact-prose');own(installCompactEpubPresentation(contents.document,window,flowRef.current));}
         own(installFlipEvents(contents.document,contents));
-        contents.addStylesheetCss('p,li,blockquote{overflow-wrap:anywhere;}','reader-flip-wrap');
+        if(!fixedLayout)contents.addStylesheetCss('p,li,blockquote{overflow-wrap:anywhere;}','reader-flip-wrap');
         const down=()=>{delete contents.document.documentElement.dataset.readerSelectionConsumed;clearUnderlineAnnotations();};
         const up=()=>{
           if(flipModeRef.current)return;
@@ -2077,9 +2118,9 @@ export default function ReaderLayout({
       };onQAReady(api);
     }
 
-    void rendition.book?.loaded?.metadata?.then(metadata=>{
-      if(sessionRef.current!==session)return;
-      if(metadata.layout==='pre-paginated')setFixedLayout(true);
+    void Promise.all([rendition.book?.loaded?.metadata,rendition.book?.loaded?.displayOptions]).then(([metadata,displayOptions])=>{
+      if(sessionRef.current!==session||!metadata)return;
+      if(metadata.layout==='pre-paginated'||displayOptions?.fixedLayout==='true')setFixedLayout(true);
       if(!validSourceLanguage(new URLSearchParams(window.location.search).get('sourceLanguage'))&&!validSourceLanguage(document.language??null)){const language=validSourceLanguage(metadata.language?.toLowerCase().split(/[-_]/)[0]??null);if(language)setSourceLanguage(language);}
     }).catch(()=>{});
     void rendition.book?.ready?.then(async()=>{await rendition.book?.locations?.generate(1600);if(sessionRef.current!==session)return;const confirmed=restore.lastConfirmed();if(confirmed&&restore.phase()==='ready'){const ratio=rendition.book?.locations?.percentageFromCfi(confirmed.location);if(typeof ratio==='number'&&Number.isFinite(ratio)&&ratio>=0){const snapshot={...confirmed,percentage:Math.min(100,ratio*100)};if(restore.confirmProgress(restore.generation(),snapshot)){progressRef.current=snapshot;setEpubPercentage(snapshot.percentage);}}}}).catch(()=>{});
@@ -2320,9 +2361,10 @@ export default function ReaderLayout({
     epubContentsRef.current.forEach(c=>c.document.querySelectorAll<HTMLElement>('p,li,blockquote').forEach(node=>{node.style.boxShadow=entries.some(e=>e.kind==='note'&&originalText(node).includes(e.text))?'inset 0 -2px #007aff':'';}));
   },[entries]);
   useEffect(()=>{
-    epubContentsRef.current.forEach(c=>c.addStylesheetCss('body, p, li {font-size:'+fontSize+'px !important;line-height:'+lineHeight+' !important;}','reader-typography'));
+    if(fixedLayout)return;
+    epubContentsRef.current.forEach(c=>c.addStylesheetCss(bookTypographyCss({bookFont,fontSize,lineHeight}),'reader-typography'));
     if(sessionRef.current&&readingLoadedRef.current){const anchor=restore.lastConfirmed();if(anchor)runRestoreRef.current(anchor,'typography');}
-  },[fontSize,lineHeight,restore]);
+  },[fontSize,lineHeight,bookFont,fixedLayout,restore]);
 
 
   const handleLocationChanged = useCallback((nextLocation: string) => {
@@ -2358,8 +2400,8 @@ export default function ReaderLayout({
     if (document.fileType === 'EPUB') {
       if(restore.phase()!=='ready')return;
       if(flowRef.current==='vertical'){const port=sessionRef.current?.port,g=port?.geometry();if(port&&g)void moveReadingScreen(port.manager,g,delta<0?-1:1).then(()=>port.reportLocation()).catch(error=>setSyncError(error.message));return;}
-      if (delta < 0) renditionRef.current?.prev();
-      else renditionRef.current?.next();
+      if(fixedLayout||currentInput.current.studyOpen||currentInput.current.overlayOpen){if(delta<0)renditionRef.current?.prev();else renditionRef.current?.next();}
+      else pageMotion.turn(delta<0?-1:1);
     } else {
       const page = getVisiblePdfBookmarkTarget()?.pageNumber ?? currentPdfPage;
       setPdfJumpError('');
@@ -2367,9 +2409,13 @@ export default function ReaderLayout({
     }
   };
 
+  turnRef.current=turnPage;
+  const format=document.fileType==='EPUB'?(fixedLayout?'epub-fixed':'epub-reflowable'):pdfViewMode==='text'?'pdf-text':'pdf-original';
+  const gutter=fixedLayout?epubReaderGutter:bookReaderGutter(paper.pageWidth,paper.spread,flow);
   return (
     <div
       ref={containerRef}
+      data-reader-paper-theme={theme}
       data-reading-phase={document.fileType==='EPUB'?readingPhase:readingReady?'ready':'loading'}
       className={`${immersive
         ? 'fixed inset-0 z-[60] flex flex-col w-full overflow-hidden'
@@ -2379,18 +2425,19 @@ export default function ReaderLayout({
     >
       {document.fileType === 'EPUB' || document.fileType === 'PDF' ? (
         <>
-          <ReaderToolbar onUtility={tab=>{if(flipModeRef.current)return;setUtilityTab(tab);setUtilityOpen(true);}}
+          <ReaderToolbar onUtility={tab=>{setUtilityTab(tab);setUtilityOpen(true);}}
+            appearanceControls={<BookAppearanceControls controller={readingPreferences} format={format}/>}
             title={document.title}
             navigationKind={document.fileType==='EPUB'&&!fixedLayout&&flow==='vertical'?'screen':'page'}
             positionLabel={document.fileType === 'PDF' ? '第 ' + currentPdfPage + ' 页 / ' + (pdfTotal ?? '…') + ' 页' : '已读 ' + Math.round(epubPercentage) + '%'}
             onPrevious={() => turnPage(-1)} onNext={() => turnPage(1)}
             onBookmark={handleAddBookmark} onContents={() => setDrawerOpen(value => !value)}
             onFullscreen={() => setImmersive(value => !value)} immersive={immersive}
-            previousDisabled={document.fileType === 'PDF' && currentPdfPage <= 1}
-            nextDisabled={document.fileType === 'PDF' && pdfTotal !== null && currentPdfPage >= pdfTotal}
+            previousDisabled={!readingReady || (document.fileType === 'PDF' && currentPdfPage <= 1)}
+            nextDisabled={!readingReady || (document.fileType === 'PDF' && pdfTotal !== null && currentPdfPage >= pdfTotal)}
             bookmarkDisabled={!readingReady || (document.fileType === 'PDF' && (pdfViewMode === 'original' ? pdfReadyPage !== pdfOriginalPage : !pdfTextState.paragraphs.length))}
           >
-            <ReadingModeControls format={document.fileType==='EPUB'?(fixedLayout?'epub-fixed':'epub-reflowable'):pdfViewMode==='text'?'pdf-text':'pdf-original'} preferences={readingPreferences.preferences} sourceLanguage={sourceLanguage} busy={semanticFlip.pending>0} status={semanticFlip.message} onFlow={next=>{readingPreferences.setFlow(next);changeFlow(next);}} onFlip={readingPreferences.setSemanticFlip} onTarget={target=>readingPreferences.setTarget(sourceLanguage,target)} onRetry={semanticFlip.retry}/>
+            <ReadingModeControls format={format} preferences={readingPreferences.preferences} sourceLanguage={sourceLanguage} busy={semanticFlip.pending>0} status={semanticFlip.message} onFlow={next=>{readingPreferences.setFlow(next);changeFlow(next);}} onFlip={readingPreferences.setSemanticFlip} onTarget={target=>readingPreferences.setTarget(sourceLanguage,target)} onRetry={semanticFlip.retry}/>
             {(document.fileType==='EPUB'||pdfViewMode==='text')&&<MeaningGroupControl enabled={meaningGroupReading} onChange={setMeaningGroupReading} status={meaningGroups} unsupported={meaningGroups.unsupported} skipped={meaningGroups.skipped} onRetry={meaningGroups.retry} lowSaturation={meaningGroupLowSaturation} onLowSaturationChange={setMeaningGroupLowSaturation}/>}
             {document.fileType === 'PDF' && <>
               <label className="flex items-center gap-2 text-sm">排版
@@ -2411,18 +2458,18 @@ export default function ReaderLayout({
             <>
               <button
                 type="button"
-                aria-label="Close bookmarks"
+                aria-label="关闭目录与书签"
                 className="absolute inset-0 z-[25] bg-transparent"
                 onClick={() => setDrawerOpen(false)}
               />
-              <div className="absolute inset-y-4 left-4 z-30 w-[320px] overflow-hidden rounded-[28px] border border-border bg-card text-foreground shadow-xl backdrop-blur-xl   ">
+              <div role="region" aria-label="目录与书签" className="absolute inset-y-3 left-[max(.75rem,env(safe-area-inset-left))] z-40 flex w-[min(22rem,calc(100%-1.5rem))] flex-col overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-xl">
               <div className="flex items-center justify-between border-b border-border px-4 py-4 ">
                 <div>
-                  <p className="text-sm font-bold text-foreground "> Bookmarks</p>
+                  <p className="text-sm font-bold text-foreground ">目录与书签</p>
                   <p className="text-xs text-foreground ">
                     {document.fileType === 'EPUB'
-                      ? 'Built-in contents and your saved positions'
-                      : 'Saved positions in this PDF'}
+                      ? '章节目录和你标记的阅读位置'
+                      : '你标记的阅读位置'}
                   </p>
                 </div>
                 <button
@@ -2432,16 +2479,16 @@ export default function ReaderLayout({
                   className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted    "
                 >
                   <BookmarkPlus className="h-3.5 w-3.5" />
-                  Add
+                  添加书签
                 </button>
               </div>
 
-              <div className="h-full overflow-y-auto px-4 pb-5">
+              <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">
                 {document.fileType === 'EPUB' ? (
                   <div className="pt-4">
                     <div className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-foreground ">
                       <BookOpenText className="h-3.5 w-3.5" />
-                      Book Contents
+                      章节目录
                     </div>
                     <div className="space-y-1">
                       {tocItems.length > 0 ? (
@@ -2455,7 +2502,7 @@ export default function ReaderLayout({
                         ))
                       ) : (
                         <p className="rounded-2xl border border-dashed border-border px-3 py-4 text-sm text-foreground  ">
-                          This file did not expose a clickable table of contents.
+                          这本书没有可跳转的目录。
                         </p>
                       )}
                     </div>
@@ -2465,7 +2512,7 @@ export default function ReaderLayout({
                 <div className="pb-24 pt-6">
                   <div className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-foreground ">
                     <BookmarkPlus className="h-3.5 w-3.5" />
-                    Your Bookmarks
+                    我的书签
                   </div>
                   <div className="space-y-2">
                     {userBookmarks.length > 0 ? (
@@ -2485,7 +2532,7 @@ export default function ReaderLayout({
                     ) : document.fileType === 'PDF' ? (
                       <div className="rounded-2xl border border-dashed border-border px-3 py-4 ">
                         <p className="text-sm text-foreground ">
-                          No local bookmarks yet.
+                          还没有书签。
                         </p>
                         <div className="mt-4 flex gap-2">
                           <input
@@ -2512,7 +2559,7 @@ export default function ReaderLayout({
                             onClick={handlePdfPageJump}
                             className="rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-muted    "
                           >
-                            Go
+                            跳转
                           </button>
                         </div>
                       </div>
@@ -2543,7 +2590,7 @@ export default function ReaderLayout({
 
       <div className="sr-only" aria-live="polite">{semanticFlip.lastChange&&<><span lang={sourceLanguage}>{semanticFlip.lastChange.original}</span>{' → '}<span lang={flipDomain.targetLanguage}>{semanticFlip.lastChange.replacement}</span></>}</div>
       <style>{'::highlight(reader-hover-word){background-color:#c7dfff;color:#12243b;}'}</style>
-      {!effectiveFlip&&<ReaderUtilities open={utilityOpen} onClose={()=>setUtilityOpen(false)}><ReadingTools initialTab={utilityTab} documentId={document.id} selection={toolSelection} open={utilityOpen} embedded onOpen={()=>{setShowDetailed(false);setToolsOpen(true);}} onClose={()=>setUtilityOpen(false)} entries={entries} onSave={saveReadingEntry}
+      {<ReaderUtilities open={utilityOpen} onClose={()=>setUtilityOpen(false)}><ReadingTools initialTab={utilityTab} documentId={document.id} selection={toolSelection} open={utilityOpen} embedded onOpen={()=>{setShowDetailed(false);setToolsOpen(true);}} onClose={()=>setUtilityOpen(false)} entries={entries} onSave={saveReadingEntry}
         onDelete={async id=>{await readingRequest('/api/documents/'+document.id+'/reading?entryId='+encodeURIComponent(id),{method:'DELETE'});setEntries(items=>items.filter(item=>item.id!==id));}}
         onJump={jumpReading} onDetailed={()=>{if(toolSelection)setSelectedParagraph({key:toolSelection.location,text:toolSelection.text,preferredPanelSide:'right',anchorY:100,paragraphBounds:{left:24,top:80,right:320,bottom:160}});setToolsOpen(false);setShowDetailed(true);}} onRestoreSelection={setToolSelection}
         onQuote={quote=>{const content=epubContentsRef.current.find(c=>originalText(c.document.body).includes(quote));if(content){const node=Array.from(content.document.querySelectorAll('p,li')).find(e=>originalText(e).includes(quote));node?.scrollIntoView({block:'center'});if(node) {(node as HTMLElement).style.backgroundColor='rgba(0,122,255,.15)';}}else{const paragraph=pdfTextState.paragraphs.find(p=>p.text.includes(quote));if(paragraph)jumpToPdfBookmark(getPdfSelectionKey(document.id,paragraph.id));}}}/></ReaderUtilities>}
@@ -2565,9 +2612,12 @@ export default function ReaderLayout({
       <div className="relative h-full min-h-0">
         {document.fileType === 'EPUB' ? (
           <>
+          <div className="absolute inset-0 isolate overflow-hidden" data-book-paper="" ref={bookSurfaceRef}
+            onTouchStartCapture={event=>event.stopPropagation()} onMouseDownCapture={event=>event.stopPropagation()}>
           <ReactReader
-            key={`${document.id}:${flow}:${fixedLayout}:${epubAttempt}`}
-            epubOptions={fixedLayout?{}:readingFlowOptions(flow)}
+            key={`${document.id}:${flow}:${fixedLayout}:${paper.pageWidth}:${paper.spread}:${epubAttempt}`}
+            handleKeyPress={ignoreNativeReaderKey}
+            epubOptions={fixedLayout?{}:readingFlowOptions(flow,paper.spread)}
             url={`/api/documents/${document.id}/raw`}
             title={document.title}
             showToc={false}
@@ -2577,10 +2627,11 @@ export default function ReaderLayout({
             locationChanged={handleLocationChanged}
             tocChanged={(toc) => setTocItems(toc as TocItem[])}
             getRendition={getRendition}
-            readerStyles={getReaderTheme(theme)}
+            readerStyles={getReaderTheme(theme,gutter)}
             epubInitOptions={{ openAs: 'epub' }}
           />
-          <ReaderEdgeNavigation flow={fixedLayout?'paginated':flow} ready={readingReady} onTurn={turnPage} hasSelection={()=>!canFlipPointer(globalThis.document)||epubContentsRef.current.some(contents=>!canFlipPointer(contents.document))}/>
+          </div>
+          <ReaderEdgeNavigation gutter={gutter} flow={fixedLayout?'paginated':flow} ready={readingReady} onTurn={turnPage} hasSelection={()=>!canFlipPointer(globalThis.document)||epubContentsRef.current.some(contents=>!canFlipPointer(contents.document))}/>
           </>
         ) : (
           <div className="relative flex h-full min-h-0 flex-col">
@@ -2604,14 +2655,14 @@ export default function ReaderLayout({
             )}
             <div data-pdf-text-scroll className={pdfViewMode === 'text' ? 'min-h-0 flex-1 overflow-y-auto' : 'hidden'} onScroll={() => {notifyGeometry();const page = getVisiblePdfBookmarkTarget()?.pageNumber;if(page) setPdfVisiblePage(page);}}>
             <div className="mx-auto w-full px-4 py-6 font-sans sm:px-6 sm:py-8"
-              style={{ maxWidth: 'min(72ch, 800px)', fontSize, lineHeight }}>
+              style={{maxWidth:bookSingleMeasure(pageWidth),fontFamily:bookFontFamily(bookFont),fontSize,lineHeight}}>
               <h1 className="mb-6 break-words text-xl font-bold leading-snug sm:text-2xl">
                 {document.title}
               </h1>
 
               {pdfTextState.status === 'loading' ? (
                 <div className="py-24 text-center text-sm text-muted-foreground">
-                  Extracting PDF text for analysis...
+                  正在提取 PDF 文字…
                 </div>
               ) : pdfTextState.status === 'error' ? (
                 <div className="py-24 text-center">

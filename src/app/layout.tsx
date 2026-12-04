@@ -5,6 +5,8 @@ import { cn } from "@/lib/utils";
 
 
 
+export const viewport = {width:"device-width",initialScale:1,viewportFit:"cover"} as const;
+
 export const metadata = {
   title: "DeepReader - AI Assisted Reading",
   description: "A paragraph-level reading enhancement system.",

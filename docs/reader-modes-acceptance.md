@@ -75,3 +75,10 @@ The real Next production bundle passed both constructor identities, Mapping=2 / 
 另以真实鼠标拖选得到 `CAT after`，其尾随点击曾将 `after` 提交给模拟接口；现在有非折叠选区时禁止指针翻牌，Alt+Enter 单独保留。修复后的真实拖选选区完整、请求增量 0。
 
 新增真实浏览器门禁：图片封面、固定版式图片封面、空目录锚点均可进入就绪并跳转；分页前进 23 页、纵向前进 24 屏，实际卸载旧章节，原生返回 3 步至新建的第一章，翻牌仍保留，模型请求增量均为 0。两种模式使用独立合成文档身份，避免前一个测试的 pagehide 进度污染后一测试。
+
+## 沉浸式书页：验证方式（2026-12-04）
+
+- 从书库进入可重排 EPUB：页面无常驻标题、翻页箭头或侧栏占位。指针接近页顶或点空白可展开控件；点 Aa 调整外观。翻开/收起控件前后，正文边界和原文定位应相同。
+- 分页可点空白页边、使用方向键、触摸横拖。检查短拖松手能取消，长拖只提交一次；减少动态效果、无动画与纵向滚动都不应产生卷页层。跨章、对页、图像或标注复杂时，使用纸色而非猜测下一页。
+- 通过 `READER_QA_OUTPUT=/tmp/deepreader-books-qa node scripts/qa/reader-streaming.mjs --port 3047` 启动合成书，再在 Playwright 中调用 `runBookExperienceQA(page)`（`scripts/qa/book-experience.browser.mjs`）。它覆盖 390px、1440px、修改字体/字号/页宽、切换纵向时保留 CFI、空白轻点、刷新保留偏好。真实用户正文与凭据都不参与。
+- 西语定位另运行 `runEpubReadingRestoreQA`；选择/查词、语义翻牌、意群与原生滚动另运行 `runReaderModesQA`。保留已有文档、书签、账户、词典和数据库。

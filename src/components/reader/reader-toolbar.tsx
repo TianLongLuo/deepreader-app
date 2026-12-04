@@ -1,15 +1,23 @@
 'use client';
 
 import Link from 'next/link';
-import {useEffect,useRef,useState} from 'react';
-import {Search,Settings,ArrowLeft,NotebookPen} from 'lucide-react';
-import type { ReactNode } from 'react';
-import { ChevronUp, ChevronDown, BookmarkPlus, ChevronLeft, ChevronRight, List, Maximize2, Minimize2 } from 'lucide-react';
+import {libraryDisplayTitle} from '@/components/documents/library-model';
+import {useCallback, useEffect, useId, useRef, useState, type ReactNode} from 'react';
+import {ArrowLeft, BookmarkPlus, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, List, Maximize2, Minimize2, NotebookPen, Search, X} from 'lucide-react';
+
+type ChromeAction = 'toggle' | 'show' | 'hide';
+const chromeEvent = 'deepreader:reading-controls';
+
+/** Both the iframe and the outer reading surface address the one mounted toolbar. */
+export function requestReaderChrome(action: ChromeAction, owner?: Window) {
+  if (!owner && typeof window === 'undefined') return;
+  (owner ?? window).dispatchEvent(new CustomEvent<ChromeAction>(chromeEvent, {detail:action}));
+}
 
 export type ReaderToolbarProps = {
   title: string;
-  navigationKind?:'page'|'screen';
-  onUtility?:(tab:string)=>void;
+  navigationKind?: 'page' | 'screen';
+  onUtility?: (tab:string) => void;
   positionLabel?: string;
   onPrevious: () => void;
   onNext: () => void;
@@ -20,112 +28,151 @@ export type ReaderToolbarProps = {
   previousDisabled?: boolean;
   nextDisabled?: boolean;
   bookmarkDisabled?: boolean;
+  appearanceControls?: ReactNode;
   children?: ReactNode;
 };
 
-const controlClass = 'inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-border px-3 py-2 text-sm font-medium transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent  ';
+const iconControl = 'inline-flex size-11 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40';
+const menuAction = 'flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium hover:bg-muted disabled:opacity-40 [&>svg]:size-[18px]';
+const surface = 'border border-border bg-card text-foreground shadow-[0_6px_24px_-12px_rgba(0,0,0,.29)]';
+type Panel = 'appearance' | 'actions';
 
 export default function ReaderToolbar({
-  title,
-  navigationKind='page',
-  onUtility,
-  positionLabel,
-  onPrevious,
-  onNext,
-  onBookmark,
-  onContents,
-  onFullscreen,
-  immersive,
-  previousDisabled = false,
-  nextDisabled = false,
-  bookmarkDisabled = false,
-  children,
+  title, navigationKind='page', onUtility, positionLabel,
+  onPrevious, onNext, onBookmark, onContents, onFullscreen, immersive,
+  previousDisabled=false, nextDisabled=false, bookmarkDisabled=false, appearanceControls, children,
 }: ReaderToolbarProps) {
-  const [open,setOpen]=useState(false);
-  const root=useRef<HTMLElement>(null);
-  const restore=useRef<HTMLButtonElement>(null);
-  const surface=useRef<HTMLDivElement>(null);
-  const focusOnOpen=useRef(false);
-  const closeTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
-  const cancelClose=()=>{if(closeTimer.current!==null){clearTimeout(closeTimer.current);closeTimer.current=null;}};
-  const reveal=()=>{cancelClose();setOpen(true);};
-  const hide=()=>{
+  const [open, setOpen] = useState(false);
+  const [panel, setPanel] = useState<Panel|null>(null);
+  const [restoreFocus, setRestoreFocus] = useState(false);
+  const id = useId();
+  const root = useRef<HTMLElement>(null);
+  const restore = useRef<HTMLButtonElement>(null);
+  const appearanceButton = useRef<HTMLButtonElement>(null), menuButton = useRef<HTMLButtonElement>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout>|null>(null);
+  const pinned = useRef(false);
+  const cancelClose = useCallback(() => {
+    if (closeTimer.current !== null) clearTimeout(closeTimer.current);
+    closeTimer.current = null;
+  }, []);
+  const show = useCallback((persistent=false) => {
     cancelClose();
-    if(root.current?.contains(document.activeElement))restore.current?.focus({preventScroll:true});
-    focusOnOpen.current=false;
-    setOpen(false);
-  };
-  const scheduleClose=()=>{
+    if (persistent) pinned.current = true;
+    setOpen(true);
+  }, [cancelClose]);
+  const hide = useCallback((focus=false) => {
     cancelClose();
-    closeTimer.current=setTimeout(()=>{
-      const active=document.activeElement;
-      // Keyboard navigation stays usable; a mouse-clicked button must not pin the bar.
-      if(active&&root.current?.contains(active)&&active.matches(':focus-visible'))return;
-      setOpen(false);
-    },160);
-  };
-  useEffect(()=>{
-    if(open&&focusOnOpen.current){
-      focusOnOpen.current=false;
-      surface.current?.querySelector<HTMLElement>('a[href],button:not(:disabled),select')?.focus({preventScroll:true});
-    }
-  },[open]);
-  useEffect(()=>()=>{if(closeTimer.current!==null)clearTimeout(closeTimer.current);},[]);
-  return (
-    <header ref={root} data-reader-toolbar={open?'visible':'hidden'} className="relative z-30 h-0 w-full shrink-0"
-      onPointerEnter={event=>{if(event.pointerType!=='touch')reveal();}}
-      onPointerLeave={event=>{if(event.pointerType!=='touch')scheduleClose();}}
-      onFocusCapture={event=>{if(event.target.matches(':focus-visible')){if(event.target===restore.current)focusOnOpen.current=true;reveal();}}}
-      onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget))scheduleClose();}}
-      onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();hide();}}}>
-      <div data-toolbar-hover-zone aria-hidden="true" className="absolute inset-x-0 top-0 h-3" />
-      <button ref={restore} tabIndex={open?-1:0} type="button" aria-label="展开阅读工具栏" title="展开阅读工具栏" aria-expanded={open}
-        className={`absolute right-3 top-2 inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-card text-foreground shadow-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary ${open?'pointer-events-none opacity-0':''}`}
-        onClick={event=>{if(event.detail===0)focusOnOpen.current=true;reveal();}}><ChevronDown size={17}/></button>
-      <div ref={surface} data-toolbar-surface inert={!open} aria-hidden={!open}
-        className={`absolute inset-x-0 top-0 border-b border-border bg-card text-foreground shadow-sm transition-[transform,opacity] motion-reduce:transition-none ${open?'translate-y-0 opacity-100 duration-0':'pointer-events-none -translate-y-full opacity-0 duration-150'}`}>
-      <div className="flex min-w-0 flex-wrap items-center gap-2 py-3 pl-14 pr-3 sm:pr-5">
-        <Link href="/documents" aria-label="返回书库" title="返回书库" className="rounded-md p-2 hover:bg-muted"><ArrowLeft size={17}/></Link>
-        <h1 className="min-w-0 basis-full truncate text-sm font-semibold sm:basis-auto sm:flex-1" title={title}>
-          {title}
-        </h1>
-        <div role="group" aria-label={navigationKind==='screen'?'逐屏阅读':'翻页'} className="flex min-w-0 flex-wrap items-center gap-2">
-          <button type="button" className={controlClass} aria-label={navigationKind==='screen'?'上一屏':'上一页'} disabled={previousDisabled} onClick={onPrevious}>
-            <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-            <span className="hidden sm:inline">{navigationKind==='screen'?'上一屏':'上一页'}</span>
-          </button>
-          {positionLabel && (
-            <span aria-live="polite" aria-atomic="true" className="max-w-40 truncate text-center text-xs tabular-nums opacity-75" title={positionLabel}>
-              {positionLabel}
-            </span>
-          )}
-          <button type="button" className={controlClass} aria-label={navigationKind==='screen'?'下一屏':'下一页'} disabled={nextDisabled} onClick={onNext}>
-            <span className="hidden sm:inline">{navigationKind==='screen'?'下一屏':'下一页'}</span>
-            <ChevronRight aria-hidden="true" className="h-4 w-4" />
-          </button>
-        </div>
-        <div data-reader-utility role="group" aria-label="阅读操作" className="flex flex-wrap items-center gap-2">
-          {onUtility&&<><button type="button" className={controlClass} aria-label="书内搜索" title="书内搜索" onClick={()=>onUtility('search')}><Search size={16}/></button><button type="button" className={controlClass} aria-label="笔记与 AI 阅读" title="笔记与 AI 阅读" onClick={()=>onUtility('notes')}><NotebookPen size={16}/></button><button type="button" className={controlClass} aria-label="阅读设置" title="阅读设置" onClick={()=>onUtility('settings')}><Settings size={16}/></button></>}
-          <button type="button" className={controlClass} aria-label="打开目录与书签" onClick={onContents}>
-            <List aria-hidden="true" className="h-4 w-4" />
-            <span className="hidden lg:inline">目录</span>
-          </button>
-          <button type="button" className={controlClass} aria-label="添加书签" disabled={bookmarkDisabled} onClick={onBookmark}>
-            <BookmarkPlus aria-hidden="true" className="h-4 w-4" />
+    pinned.current = false;
+    setPanel(null); setOpen(false); setRestoreFocus(focus);
+  }, [cancelClose]);
 
-          </button>
-          <button type="button" className={controlClass} aria-label={immersive ? '退出全屏' : '进入全屏'} title={immersive ? '退出全屏' : '进入全屏'} onClick={onFullscreen}>
-            {immersive ? <Minimize2 aria-hidden="true" className="h-4 w-4" /> : <Maximize2 aria-hidden="true" className="h-4 w-4" />}
-            <span className="hidden sm:inline">{immersive ? '退出全屏' : '全屏'}</span>
-          </button>
-          <button type="button" className={controlClass} aria-label="收起阅读工具栏" title="收起阅读工具栏" aria-expanded={true} onClick={hide}><ChevronUp size={17}/></button>
-        </div>
+  useEffect(() => {
+    if (!open && restoreFocus) {
+      restore.current?.focus({preventScroll:true}); setRestoreFocus(false);
+    }
+  }, [open, restoreFocus]);
+  useEffect(() => {
+    const owner = root.current?.ownerDocument.defaultView;
+    if (!owner) return;
+    const command = (event:Event) => {
+      const action = (event as CustomEvent<ChromeAction>).detail;
+      if (action === 'hide' || (action === 'toggle' && open)) hide();
+      else if (action === 'toggle' || action === 'show') show(true);
+    };
+    owner.addEventListener(chromeEvent, command);
+    return () => owner.removeEventListener(chromeEvent, command);
+  }, [open, hide, show]);
+  useEffect(() => cancelClose, [cancelClose]);
+
+  const scheduleClose = () => {
+    cancelClose();
+    if (pinned.current) return;
+    closeTimer.current = setTimeout(() => {
+      const active = root.current?.ownerDocument.activeElement;
+      if (active && root.current?.contains(active) && active.matches(':focus-visible')) return;
+      hide();
+    }, 200);
+  };
+  const togglePanel = (value:Panel) => {
+    show(true);
+    setPanel(panel === value ? null : value);
+  };
+  const closePanel = () => {
+    if (panel === 'appearance') appearanceButton.current?.focus({preventScroll:true});
+    if (panel === 'actions') menuButton.current?.focus({preventScroll:true});
+    setPanel(null);
+  };
+  const perform = (fn:() => void) => { hide(); fn(); };
+  const navigationLabel = navigationKind === 'screen' ? '屏' : '页';
+
+  return (
+    <header ref={root} data-reader-chrome="" data-reader-utility="" data-reader-toolbar={open?'visible':'hidden'}
+      className="pointer-events-none absolute inset-0 z-30"
+      onKeyDown={event => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault(); event.stopPropagation();
+        if (panel) closePanel(); else hide(true);
+      }}>
+      <div className="relative h-0 w-full">
+        <div data-toolbar-hover-zone="" aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-3 [@media(hover:hover)]:pointer-events-auto"
+          onPointerEnter={event => {if (event.pointerType !== 'touch') show();}} onPointerLeave={scheduleClose}/>
+        <button ref={restore} type="button" tabIndex={open?-1:0} aria-hidden={open}
+          aria-label="展开阅读工具栏" title="展开阅读工具栏" aria-expanded={open} aria-controls={id+'-bar'}
+          className={iconControl+' absolute right-[max(.5rem,env(safe-area-inset-right))] top-[max(.25rem,env(safe-area-inset-top))] bg-card/90 text-muted-foreground '+(open?'invisible':'pointer-events-auto opacity-65 hover:opacity-100 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0')}
+          onClick={event=>{show(true); if(event.detail===0)requestAnimationFrame(()=>appearanceButton.current?.focus({preventScroll:true}));}}>
+          <ChevronDown size={17} aria-hidden="true"/>
+        </button>
       </div>
-      {children && (
-        <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-border px-3 py-3 sm:px-5 ">
-          {children}
+
+      <div id={id+'-bar'} data-toolbar-surface="" inert={!open} aria-hidden={!open}
+        className={'absolute inset-x-0 top-0 mx-auto max-w-3xl px-[max(.5rem,env(safe-area-inset-left),env(safe-area-inset-right))] pt-[max(.4rem,env(safe-area-inset-top))] transition-[opacity,transform] duration-150 motion-reduce:transition-none '+(open?'translate-y-0 opacity-100':'-translate-y-2 opacity-0')}
+        onPointerEnter={event => {if (event.pointerType !== 'touch') cancelClose();}}
+        onPointerLeave={event => {if (event.pointerType !== 'touch') scheduleClose();}}>
+        <div className={surface+' '+(open?'pointer-events-auto ':'')+'flex min-w-0 items-center gap-0.5 rounded-[1.125rem] px-1 py-0.5 sm:gap-2 sm:px-2'}>
+          <Link href="/documents" aria-label="返回书库" title="返回书库"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-full px-1 text-sm font-medium text-primary hover:bg-muted sm:px-3">
+            <ArrowLeft size={18} aria-hidden="true"/><span className="hidden sm:inline">书库</span>
+          </Link>
+          <h1 className="min-w-0 flex-1 truncate px-1 text-sm font-semibold tracking-tight" title={title}>{libraryDisplayTitle(title)}</h1>
+          <button ref={appearanceButton} type="button" aria-label="字体与版式" title="字体与版式" aria-expanded={panel==='appearance'} aria-controls={id+'-appearance'}
+            className={iconControl+' aria-expanded:bg-muted'} onClick={()=>togglePanel('appearance')}><span aria-hidden="true" className="font-serif text-[21px] leading-none tracking-tight">Aa</span></button>
+          <button type="button" className={iconControl} aria-label="打开目录与书签" title="目录与书签" onClick={()=>perform(onContents)}><List size={19} aria-hidden="true"/></button>
+          <button ref={menuButton} type="button" aria-label="更多阅读操作" title="更多阅读操作" aria-expanded={panel==='actions'} aria-controls={id+'-actions'}
+            className={iconControl+' aria-expanded:bg-muted'} onClick={()=>togglePanel('actions')}><Ellipsis size={20} aria-hidden="true"/></button>
         </div>
-      )}
+        {open && panel && <section id={id+'-'+panel} aria-label={panel==='appearance'?'字体与版式':'阅读操作'}
+          className={surface+' pointer-events-auto ml-auto mt-2 max-h-[calc(100dvh-7rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain rounded-[1.25rem] p-3 sm:p-4 '+(panel==='appearance'?'w-[min(100%,25rem)]':'w-[min(100%,16rem)]')}>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <h2 className="pl-2 text-sm font-semibold">{panel==='appearance'?'字体与版式':'阅读操作'}</h2>
+            <button type="button" className={iconControl} aria-label={panel==='appearance'?'关闭字体与版式':'关闭阅读操作'} onClick={closePanel}><X size={17} aria-hidden="true"/></button>
+          </div>
+          {panel==='appearance' ? <>
+            {appearanceControls}
+            {children && <div className={(appearanceControls?'mt-3 border-t border-border pt-3 ':'')+'space-y-1 [&_label]:min-h-11 [&_select]:min-h-9'}>
+              <h3 className="mb-1 px-2 text-sm font-semibold">阅读与学习</h3>{children}
+            </div>}
+            {!appearanceControls && onUtility && <button className={menuAction} type="button" onClick={()=>perform(()=>onUtility('settings'))}><BookOpen aria-hidden="true"/>阅读设置</button>}
+          </> : <div>
+            <button type="button" className={menuAction} disabled={bookmarkDisabled} onClick={()=>perform(onBookmark)}><BookmarkPlus aria-hidden="true"/>添加书签</button>
+            {onUtility && <>
+              <button type="button" className={menuAction} onClick={()=>perform(()=>onUtility('search'))}><Search aria-hidden="true"/>书内搜索</button>
+              <button type="button" className={menuAction} onClick={()=>perform(()=>onUtility('notes'))}><NotebookPen aria-hidden="true"/>笔记与 AI 阅读</button>
+            </>}
+            <button type="button" className={menuAction} onClick={()=>perform(onFullscreen)}>{immersive?<Minimize2 aria-hidden="true"/>:<Maximize2 aria-hidden="true"/>}{immersive?'退出全屏':'进入全屏'}</button>
+            <button type="button" className={menuAction} onClick={()=>hide(true)}><Check aria-hidden="true"/>收起阅读工具栏</button>
+          </div>}
+        </section>}
+      </div>
+      <div data-toolbar-footer-zone="" aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-3 [@media(hover:hover)]:pointer-events-auto"
+        onPointerEnter={event => {if (event.pointerType !== 'touch') show();}} onPointerLeave={scheduleClose}/>
+      <div role="group" aria-label={navigationKind==='screen'?'逐屏阅读':'翻页'} data-book-progress="" aria-hidden={!open||!!panel} inert={!open||!!panel}
+        onPointerEnter={cancelClose} onPointerLeave={scheduleClose}
+        className={surface+' absolute bottom-[max(.75rem,env(safe-area-inset-bottom))] left-1/2 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-1 rounded-full px-1 transition-opacity duration-150 motion-reduce:transition-none '+(open&&!panel?'pointer-events-auto opacity-100':'invisible opacity-0')}>
+        <button type="button" className={iconControl} aria-label={'上一'+navigationLabel} title={'上一'+navigationLabel} disabled={previousDisabled} onClick={onPrevious}><ChevronLeft size={19} aria-hidden="true"/></button>
+        {positionLabel && <span className="min-w-14 truncate px-1 text-center text-xs font-medium tabular-nums text-muted-foreground" title={positionLabel}>{positionLabel}</span>}
+        <button type="button" className={iconControl} aria-label={'下一'+navigationLabel} title={'下一'+navigationLabel} disabled={nextDisabled} onClick={onNext}><ChevronRight size={19} aria-hidden="true"/></button>
       </div>
     </header>
   );

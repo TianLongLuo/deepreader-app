@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic';
 
 const ReaderLayoutNoSSR = dynamic(() => import('./reader-layout'), {
   ssr: false,
-  loading: () => <div className="flex h-screen items-center justify-center bg-card text-foreground animate-pulse"> Initializing cozy reader engine...</div>
+  loading: () => <div role="status" className="flex h-screen items-center justify-center bg-card text-foreground animate-pulse">正在打开书籍…</div>
 });
 
 export default function ReaderWrapper({

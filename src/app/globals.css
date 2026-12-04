@@ -62,8 +62,8 @@
 }
 
 @layer base {
- :root { --background:240 5% 96%; --foreground:240 3% 12%; --card:0 0% 100%; --card-foreground:240 3% 12%; --popover:0 0% 100%; --popover-foreground:240 3% 12%; --primary:211 100% 50%; --primary-foreground:0 0% 100%; --secondary:240 5% 93%; --secondary-foreground:240 3% 12%; --muted:240 5% 93%; --muted-foreground:240 4% 41%; --accent:211 100% 96%; --accent-foreground:211 100% 40%; --destructive:0 73% 48%; --destructive-foreground:0 0% 100%; --border:240 5% 87%; --input:240 5% 82%; --ring:211 100% 50%; --radius:.75rem; }
- .dark { --background:240 4% 9%; --foreground:240 5% 96%; --card:240 4% 14%; --card-foreground:240 5% 96%; --popover:240 4% 16%; --popover-foreground:240 5% 96%; --primary:213 100% 70%; --primary-foreground:240 4% 9%; --secondary:240 4% 20%; --secondary-foreground:240 5% 96%; --muted:240 4% 20%; --muted-foreground:240 5% 71%; --accent:213 30% 24%; --accent-foreground:213 100% 80%; --destructive:0 80% 68%; --destructive-foreground:240 4% 9%; --border:240 4% 25%; --input:240 4% 32%; --ring:213 100% 70%; }
+ :root,[data-reader-paper-theme=light],[data-reader-paper-theme=sepia] { --background:240 5% 96%; --foreground:240 3% 12%; --card:0 0% 100%; --card-foreground:240 3% 12%; --popover:0 0% 100%; --popover-foreground:240 3% 12%; --primary:212 100% 41%; --primary-foreground:0 0% 100%; --secondary:240 5% 93%; --secondary-foreground:240 3% 12%; --muted:240 5% 93%; --muted-foreground:240 4% 41%; --accent:211 100% 96%; --accent-foreground:211 100% 40%; --destructive:0 73% 48%; --destructive-foreground:0 0% 100%; --border:240 5% 87%; --input:240 5% 82%; --ring:211 100% 50%; --radius:.75rem; }
+ .dark,[data-reader-paper-theme=dark] { --background:240 4% 9%; --foreground:240 5% 96%; --card:240 4% 14%; --card-foreground:240 5% 96%; --popover:240 4% 16%; --popover-foreground:240 5% 96%; --primary:213 100% 70%; --primary-foreground:240 4% 9%; --secondary:240 4% 20%; --secondary-foreground:240 5% 96%; --muted:240 4% 20%; --muted-foreground:240 5% 71%; --accent:213 30% 24%; --accent-foreground:213 100% 80%; --destructive:0 80% 68%; --destructive-foreground:240 4% 9%; --border:240 4% 25%; --input:240 4% 32%; --ring:213 100% 70%; }
  * { @apply border-border; }
  body { @apply bg-background text-foreground; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
  button,select { -webkit-tap-highlight-color:transparent; }
@@ -90,3 +90,11 @@
 @media(pointer:coarse){button,select,summary{min-height:44px;}[data-study-panel] header button{min-width:44px;}}
 
 nav a[aria-current="page"]{background:hsl(var(--muted));color:hsl(var(--foreground));}
+
+/* Paper is chosen by the reader, independently of the dashboard theme. Keep
+   native selects/controls and study sheets legible on the selected paper. */
+[data-reader-paper-theme=light],[data-reader-paper-theme=sepia]{color-scheme:light;}
+[data-reader-paper-theme=dark]{color-scheme:dark;}
+[data-reader-paper-theme=sepia]{--card:42 51% 94%;--popover:42 51% 95%;--muted:41 27% 87%;--border:38 26% 80%;--foreground:34 21% 21%;}
+@media(max-width:767px){.page-shell,.cat-page-shell{padding-top:max(4.5rem,calc(env(safe-area-inset-top) + 3.75rem));}}
+@media(forced-colors:active){[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-2px;}}

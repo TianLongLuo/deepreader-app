@@ -3,7 +3,7 @@ import {readingFlowOptions,readingWindowGeometry,updateReadingBuffer,moveReading
 const readingRect={left:0,top:70,right:1200,bottom:900},browserRect={left:0,top:0,right:1200,bottom:720};
 it('uses a full spread and the actually clipped vertical screen',()=>{
  expect(readingFlowOptions('vertical')).toEqual({manager:'continuous',flow:'scrolled-continuous',spread:'none'});
- expect(readingFlowOptions('paginated')).toEqual({manager:'continuous',flow:'paginated',spread:'auto'});
+ expect(readingFlowOptions('paginated')).toEqual({manager:'continuous',flow:'paginated',spread:'auto',minSpreadWidth:1040});
  expect(readingWindowGeometry({flow:'paginated',readingRect,browserRect,layoutDelta:1200})).toMatchObject({screenStep:1200,buffer:2400,neighborhood:{left:-2400,right:3600}});
  expect(readingWindowGeometry({flow:'vertical',readingRect,browserRect})).toMatchObject({screenStep:650,buffer:1300,neighborhood:{top:-1230,bottom:2020}});
  expect(readingWindowGeometry({flow:'vertical',readingRect,browserRect,scrollRect:{left:20,right:900,top:100,bottom:500}})).toMatchObject({screenStep:400,buffer:800,visible:{left:20,right:900,top:100,bottom:500}});
