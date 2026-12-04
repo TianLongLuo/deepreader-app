@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { encrypt, decrypt, maskApiKey, hashSettings } from '@/lib/crypto';
+import { encrypt, decrypt, maskApiKey } from '@/lib/crypto';
 import { createChildLogger } from '@/lib/logger';
 import { DeepSeekProvider } from '../ai/deepseek.provider';
 import {
@@ -12,6 +12,25 @@ import { AISettingsDTO } from '@/types/settings';
 import { AIProviderSettings } from '@/types/ai';
 
 const log = createChildLogger('ai-settings-service');
+
+export class AISettingsInputError extends Error {}
+export const MAX_AI_TIMEOUT_MS = 2147483647; // Maximum supported by Node timers.
+
+function normalizeDeepSeekBaseUrl(value?: string) {
+  let url: URL;
+  try { url = new URL(value?.trim() || DEFAULT_DEEPSEEK_BASE_URL); }
+  catch { throw new AISettingsInputError('请输入有效的 HTTP 或 HTTPS 接口地址'); }
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || url.search || url.hash) {
+    throw new AISettingsInputError('接口地址须为 HTTP 或 HTTPS，且不含凭据、查询参数或片段');
+  }
+  return url.href.replace(/\/+$/, '');
+}
+
+function checkRetainedKeyOrigin(previousUrl: string, nextUrl: string) {
+  if (new URL(normalizeDeepSeekBaseUrl(previousUrl)).origin !== new URL(nextUrl).origin) {
+    throw new AISettingsInputError('更改接口域名或端口后，请重新填写 API Key');
+  }
+}
 
 /**
  * Service for managing AI provider settings with secure storage.
@@ -47,29 +66,36 @@ export class AISettingsService {
       },
     });
 
+    const isDeepSeek = settings.providerKey === 'deepseek';
+    if (isDeepSeek && settings.timeoutMs !== undefined
+      && (!Number.isInteger(settings.timeoutMs) || settings.timeoutMs < 1 || settings.timeoutMs > MAX_AI_TIMEOUT_MS)) {
+      throw new AISettingsInputError('超时时间须为正整数毫秒数');
+    }
+    const baseUrl = isDeepSeek ? normalizeDeepSeekBaseUrl(settings.baseUrl ?? existing?.baseUrl) : settings.baseUrl || DEFAULT_DEEPSEEK_BASE_URL;
+    const newKey = settings.apiKey?.trim();
     let encryptedApiKey: string;
     let maskedPreview: string;
 
-    if (settings.apiKey && settings.apiKey.trim().length > 0) {
-      // New API key provided
-      encryptedApiKey = encrypt(settings.apiKey);
-      maskedPreview = maskApiKey(settings.apiKey);
+    if (newKey) {
+      encryptedApiKey = encrypt(newKey);
+      maskedPreview = maskApiKey(newKey);
     } else if (existing) {
-      // Keep existing API key
+      // A saved credential should not be sent to a newly entered host.
+      if (isDeepSeek) checkRetainedKeyOrigin(existing.baseUrl, baseUrl);
       encryptedApiKey = existing.encryptedApiKey;
       maskedPreview = existing.maskedApiKeyPreview;
     } else {
-      throw new Error('API key is required for new provider configuration');
+      throw new AISettingsInputError('请填写 API Key');
     }
 
     const data = {
       isEnabled: settings.isEnabled,
-      baseUrl: settings.baseUrl || DEFAULT_DEEPSEEK_BASE_URL,
+      baseUrl,
       encryptedApiKey,
       maskedApiKeyPreview: maskedPreview,
       model:
         settings.providerKey === 'deepseek'
-          ? resolveDeepSeekModel(settings.model)
+          ? resolveDeepSeekModel(settings.model ?? existing?.model)
           : settings.model,
       temperature: settings.temperature,
       maxTokens: settings.maxTokens,
@@ -118,37 +144,27 @@ export class AISettingsService {
     latencyMs: number;
     testedAt: string;
   }> {
-    let apiKey: string;
-    let baseUrl: string;
-    let model: string;
-    let timeoutMs: number;
+    const newKey = settings?.apiKey?.trim();
+    const config = await prisma.aIProviderConfig.findFirst({
+      where: { workspaceId, providerKey: 'deepseek' },
+      orderBy: [{ isDefault: 'desc' }, { priority: 'asc' }],
+    });
 
-    if (settings?.apiKey) {
-      // Test with provided settings
-      apiKey = settings.apiKey;
-      baseUrl = settings.baseUrl || DEFAULT_DEEPSEEK_BASE_URL;
-      model = resolveDeepSeekModel(settings.model || DEFAULT_DEEPSEEK_MODEL);
-      timeoutMs = settings.timeoutMs || DEEPSEEK_V4_LONG_TIMEOUT_MS;
-    } else {
-      // Test with saved settings
-      const config = await prisma.aIProviderConfig.findFirst({
-        where: { workspaceId },
-      });
-
-      if (!config) {
-        return {
-          success: false,
-          message: 'No AI provider configured',
-          latencyMs: 0,
-          testedAt: new Date().toISOString(),
-        };
-      }
-
-      apiKey = decrypt(config.encryptedApiKey);
-      baseUrl = config.baseUrl;
-      model = resolveDeepSeekModel(config.model);
-      timeoutMs = config.timeoutMs;
+    if (!newKey && !config) {
+      return {
+        success: false,
+        message: '请填写 API Key',
+        latencyMs: 0,
+        testedAt: new Date().toISOString(),
+      };
     }
+
+    // A blank key means retain the saved credential, not the entire old configuration.
+    const baseUrl = normalizeDeepSeekBaseUrl(settings?.baseUrl ?? config?.baseUrl);
+    const model = resolveDeepSeekModel(settings?.model ?? config?.model ?? DEFAULT_DEEPSEEK_MODEL);
+    const timeoutMs = settings?.timeoutMs ?? config?.timeoutMs ?? DEEPSEEK_V4_LONG_TIMEOUT_MS;
+    if (!newKey && config) checkRetainedKeyOrigin(config.baseUrl, baseUrl);
+    const apiKey = newKey || decrypt(config!.encryptedApiKey);
 
     const provider = new DeepSeekProvider({
       baseUrl,
@@ -164,12 +180,10 @@ export class AISettingsService {
     const result = await provider.testConnection();
     const testedAt = new Date().toISOString();
 
-    // Update last test info in DB
-    const config = await prisma.aIProviderConfig.findFirst({
-      where: { workspaceId },
-    });
-
-    if (config) {
+    // Draft results belong to the draft. Do not mark the saved record tested
+    // unless its connection parameters and retained credential were tested.
+    if (!newKey && config && baseUrl === normalizeDeepSeekBaseUrl(config.baseUrl)
+      && model === resolveDeepSeekModel(config.model) && timeoutMs === config.timeoutMs) {
       await prisma.aIProviderConfig.update({
         where: { id: config.id },
         data: {

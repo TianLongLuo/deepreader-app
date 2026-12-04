@@ -25,9 +25,16 @@ export type Answer = {
   citations?: { quote: string }[];
   questions?: { question: string; answer: string; quote: string }[];
 };
+export type DictionarySource = {
+  source: string;
+  sourceUrl: string;
+  licenseUrl: string;
+  attribution: string;
+};
 export type Dictionary = {
   word: string;
   phonetic?: string;
+  phoneticSource?: DictionarySource;
   audioUrl?: string;
   sourceUrl?: string;
   source?: string;

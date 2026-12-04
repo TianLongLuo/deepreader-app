@@ -1,9 +1,9 @@
-import EPub from "epub2";
 import { load } from "cheerio";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pdfParser } from "@/server/parsing/pdf.parser";
+import { CompatibleEPub } from "@/server/parsing/compatible-epub";
 import { getStorageProvider } from "@/server/storage";
 import { sharedRequest } from "@/server/reading-assistant/cancellation";
 
@@ -62,7 +62,7 @@ async function indexDocument(doc: SearchDocument): Promise<TextEntry[]> {
   try {
     const file = join(directory, "book.epub");
     await writeFile(file, buffer);
-    const epub = await EPub.createAsync(file);
+    const epub = await CompatibleEPub.createAsync(file);
     const entries: TextEntry[] = [];
     let characters = 0;
     for (const chapter of epub.flow) {

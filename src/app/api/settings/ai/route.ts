@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
-import { aiSettingsService } from '@/server/config/ai-settings.service';
+import { AISettingsInputError, aiSettingsService } from '@/server/config/ai-settings.service';
 import { appConfigService } from '@/server/app-config/app-config.service';
 import { aiProviderSettingsSchema } from '@/types/ai';
 
@@ -53,6 +53,9 @@ export async function PUT(req: Request) {
 
     return NextResponse.json(updated);
   } catch (error) {
+    if (error instanceof AISettingsInputError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     if (error instanceof Error && error.name === 'ZodError') {
       console.error('Validation Error Details:', JSON.stringify(error, null, 2));
       return NextResponse.json({ error: 'Validation Error', details: error }, { status: 400 });

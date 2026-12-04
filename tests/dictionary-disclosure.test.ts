@@ -3,11 +3,12 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {createElement} from 'react';
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import WordLookupContent from '@/components/reader/word-lookup-content';
+const silentPronunciation={automatic:false,notice:'',play:()=>{},setAutomatic:()=>{}};
 const stable=vi.hoisted(()=>({answer:null,draft:'',busy:false,error:null,start:vi.fn(),stop:vi.fn(),reset:vi.fn()}));
 vi.mock('@/hooks/use-reading-answer-stream',()=>({useReadingAnswerStream:()=>stable}));
 beforeEach(()=>{localStorage.clear();vi.stubGlobal('fetch',vi.fn(async()=>Response.json({meanings:[]})));});
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
-const props={userId:'alice',documentId:'book-one',selection:{text:'occasion',contextText:'An occasion.',location:'loc'},entries:[],onSave:async()=>{}};
+const props={pronunciation:silentPronunciation,userId:'alice',documentId:'book-one',selection:{text:'occasion',contextText:'An occasion.',location:'loc'},entries:[],onSave:async()=>{}};
 const details=()=>screen.getByText(/^词典释义 ·/).closest('details')!;
 it('initially expands only the dictionary',async()=>{
  const view=render(createElement(WordLookupContent,props));

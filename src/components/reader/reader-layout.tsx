@@ -36,6 +36,7 @@ import {epubReaderGutter,compactEpubCss,installCompactEpubPresentation} from './
 import {readingFlowOptions,anchorScrollDelta,readingWindowGeometry,moveReadingScreen,type ReadingFlow,type ContinuousManagerPort} from './reading-flow';
 import {installContinuousScrollSync} from './reading-flow';
 import {useReadingPreferences} from './reading-preferences';
+import {useLookupPronunciation} from './use-lookup-pronunciation';
 import {ReadingModeControls} from './reading-mode-controls';
 import {useReadingAIEpoch} from '@/lib/reading-ai-epoch';
 import {createReaderAIClientBudget} from './reader-ai-budget';
@@ -1081,6 +1082,7 @@ export default function ReaderLayout({
   const [restore]=useState(createReadingRestoreController);
   const [readingPhase,setReadingPhase]=useState(restore.phase());
   const readingPreferences=useReadingPreferences(currentUser.id),aiEpoch=useReadingAIEpoch(currentUser.id);
+  const {onLookup:pronounceLookup,play:playLookup,stop:stopLookup,notice:lookupSpeechNotice}=useLookupPronunciation(readingPreferences.preferences.autoPronounce);
   const [flow,setFlow]=useState<ReadingFlow>('paginated');
   const [fixedLayout,setFixedLayout]=useState(false);
   const flowRef=useRef(flow);flowRef.current=fixedLayout?'paginated':flow;
@@ -1184,6 +1186,7 @@ export default function ReaderLayout({
   const meaningGeometry=useCallback(()=>{if(document.fileType==='EPUB')return sessionRef.current?.port.geometry()??null;const body=containerRef.current?.querySelector('[data-reading-body]')?.getBoundingClientRect(),scroll=containerRef.current?.querySelector('[data-pdf-text-scroll]')?.getBoundingClientRect();if(!body)return null;return readingWindowGeometry({flow:'vertical',readingRect:body,browserRect:{left:0,top:0,right:window.innerWidth,bottom:window.innerHeight},scrollRect:scroll});},[document.fileType]);
   const meaningGroups=useMeaningGroupReading({root:containerRef,documentId:document.id,userId:currentUser.id,language:sourceLanguage,enabled:meaningGroupReading&&(document.fileType==='EPUB'||pdfViewMode==='text'),ready:readingReady,flow:document.fileType==='PDF'?'vertical':fixedLayout?'paginated':flow,aiEpoch,budget:aiBudget,geometry:meaningGeometry,subscribeGeometry,theme,lowSaturation:meaningGroupLowSaturation,locationFor:meaningLocationFor});
   const effectiveFlip=readingPreferences.preferences.semanticFlip&&((document.fileType==='EPUB'&&!fixedLayout)||(document.fileType==='PDF'&&pdfViewMode==='text'));
+  useEffect(()=>{if(!toolsOpen||showDetailed||effectiveFlip)stopLookup();},[toolsOpen,showDetailed,effectiveFlip,stopLookup]);
   const flipModeRef=useRef(effectiveFlip);flipModeRef.current=effectiveFlip;
   const readyRef=useRef(readingReady);readyRef.current=readingReady;
   const flipDomain={documentId:document.id,sourceLanguage,targetLanguage:readingPreferences.preferences.targets[sourceLanguage],aiEpoch};
@@ -1432,12 +1435,13 @@ export default function ReaderLayout({
 
   const openWord = useCallback((text: string, location: string, contextText: string, x: number, previousText = '', nextText = '', anchor?:StudyAnchor,anchorHandle?:AnchorHandle) => {
     if(flipModeRef.current){anchorHandle?.dispose();return;}
+    pronounceLookup(text,useReaderStore.getState().sourceLanguage);
     closeExplanationPanel();
     const rect = containerRef.current?.getBoundingClientRect();
     setToolSelection({kind:'word',anchorHandle,anchor,text,location,contextText,previousText,nextText,side:oppositeSide(x,rect?.left||0,rect?.width||window.innerWidth)});
     setShowDetailed(false);
     setToolsOpen(true);
-  }, [closeExplanationPanel]);
+  }, [closeExplanationPanel,pronounceLookup]);
 
   const handlePdfParagraphClick = useCallback(
     (
@@ -2474,7 +2478,7 @@ export default function ReaderLayout({
                 onExplanationReady={handleExplanationReady}
               />
       ) : (
-<WordLookupContent userId={currentUser.id} documentId={document.id} selection={toolSelection} entries={entries} onSave={saveReadingEntry}/>
+<WordLookupContent userId={currentUser.id} documentId={document.id} selection={toolSelection} entries={entries} onSave={saveReadingEntry} pronunciation={{automatic:readingPreferences.preferences.autoPronounce,notice:lookupSpeechNotice,play:playLookup,setAutomatic:enabled=>{readingPreferences.setAutoPronounce(enabled);if(!enabled)stopLookup();}}}/>
       )}>
       <div className="relative h-full min-h-0">
         {document.fileType === 'EPUB' ? (

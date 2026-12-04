@@ -4,6 +4,7 @@ import {createElement} from 'react';
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {savedLookupPayload} from '@/components/reader/lookup-session';
 import WordLookupContent from '@/components/reader/word-lookup-content';
+const silentPronunciation={automatic:false,notice:'',play:()=>{},setAutomatic:()=>{}};
 import {useReaderStore} from '@/hooks/use-reader-store';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 it('saves source fields immediately without ever saving an unvalidated draft',()=>{
@@ -20,7 +21,7 @@ it('renders contextual and further-understanding drafts while generation remains
   const index=streams.length;return new Response(new ReadableStream({start(c){streams.push(c);},cancel(){canceled[index]=true;}}),{headers:{'Content-Type':'application/x-ndjson'}});
  }));
  const save=vi.fn().mockResolvedValue(undefined);
- const view=render(createElement(WordLookupContent,{userId:'reader',documentId:'d',selection:{text:'occasion',contextText:'An occasion.',location:'loc'},entries:[],onSave:save}));
+ const view=render(createElement(WordLookupContent,{pronunciation:silentPronunciation,userId:'reader',documentId:'d',selection:{text:'occasion',contextText:'An occasion.',location:'loc'},entries:[],onSave:save}));
  await waitFor(()=>expect(streams).toHaveLength(1));
  const send=(index:number,text:string)=>streams[index].enqueue(new TextEncoder().encode(JSON.stringify({type:'start',requestId:'req'+index,cached:false})+'\n'+JSON.stringify({type:'delta',requestId:'req'+index,text})+'\n'));
  await act(async()=>send(0,'Context draft'));
@@ -28,7 +29,7 @@ it('renders contextual and further-understanding drafts while generation remains
  fireEvent.click(screen.getByLabelText('收藏单词'));await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));expect(JSON.parse(save.mock.calls[0][2]).aiExplanation).toBeUndefined();
  fireEvent.click(screen.getByText('例句'));await waitFor(()=>expect(streams).toHaveLength(2));await act(async()=>send(1,'Example draft'));
  expect(screen.getByText('Example draft')).toBeTruthy();
- view.rerender(createElement(WordLookupContent,{userId:'reader',documentId:'d',selection:{text:'event',contextText:'An event.',location:'next'},entries:[],onSave:save}));
+ view.rerender(createElement(WordLookupContent,{pronunciation:silentPronunciation,userId:'reader',documentId:'d',selection:{text:'event',contextText:'An event.',location:'next'},entries:[],onSave:save}));
  await waitFor(()=>expect(streams).toHaveLength(3));expect(screen.queryByText('Example draft')).toBeNull();expect(screen.queryByText('Context draft')).toBeNull();
  view.unmount();await waitFor(()=>expect(canceled).toEqual([true,true,true]));
 });
@@ -50,7 +51,7 @@ it('includes the actual target word in further-understanding requests for source
   requests.push(JSON.parse(String(init.body)));const requestId='lookup-target-'+requests.length;
   return new Response([{type:'start',requestId,cached:false},{type:'complete',requestId,value:{answer:'A special event.',citations:[]}}].map(e=>JSON.stringify(e)).join('\n')+'\n',{headers:{'Content-Type':'application/x-ndjson'}});
  }));
- render(createElement(WordLookupContent,{userId:'reader',documentId:'d',selection:{text:'occasion',contextText:'An occasion.',location:'loc'},entries:[],onSave:async()=>{}}));
+ render(createElement(WordLookupContent,{pronunciation:silentPronunciation,userId:'reader',documentId:'d',selection:{text:'occasion',contextText:'An occasion.',location:'loc'},entries:[],onSave:async()=>{}}));
  await waitFor(()=>expect(requests).toHaveLength(1));fireEvent.click(screen.getByText('常见搭配'));
  await waitFor(()=>expect(requests).toHaveLength(2));expect(requests[1]).toMatchObject({mode:'ask',question:'常见搭配: occasion',targetWord:'occasion'});
 });

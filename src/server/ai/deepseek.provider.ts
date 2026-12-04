@@ -14,6 +14,16 @@ import {
 
 const log = createChildLogger('deepseek-provider');
 
+class DeepSeekHttpError extends Error {
+  readonly code: 'UNAVAILABLE' | 'RATE_LIMITED' | 'FAILED';
+
+  constructor(readonly status: number) {
+    super(`DeepSeek API request failed (${status})`);
+    this.code = status === 429 ? 'RATE_LIMITED'
+      : [401, 402, 403, 404].includes(status) ? 'UNAVAILABLE' : 'FAILED';
+  }
+}
+
 interface DeepSeekConfig {
   baseUrl: string;
   apiKey: string;
@@ -37,11 +47,16 @@ export class DeepSeekProvider implements AIProviderInterface {
     this.config = config;
   }
 
+  private get maxAttempts() {
+    const retries = this.config.retryCount;
+    return Number.isInteger(retries) ? Math.max(0, Math.min(retries, 3)) + 1 : 1;
+  }
+
   async complete(request: AICompletionRequest): Promise<AICompletionResponse> {
     const startTime = Date.now();
     let lastError: Error | null = null;
 
-    const maxAttempts = Math.min(this.config.retryCount + 1, 4);
+    const maxAttempts = this.maxAttempts;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
@@ -127,19 +142,34 @@ export class DeepSeekProvider implements AIProviderInterface {
     const startTime = Date.now();
     let emittedCharacters = 0;
 
-    for await (const chunk of this.callStreamApi(request)) {
-      emittedCharacters += chunk.content.length;
-      yield chunk;
-    }
+    const maxAttempts = this.maxAttempts;
 
-    log.info(
-      {
-        model: resolveDeepSeekModel(this.config.model),
-        latencyMs: Date.now() - startTime,
-        emittedCharacters,
-      },
-      'DeepSeek stream completed'
-    );
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      request.signal?.throwIfAborted();
+
+      try {
+        for await (const chunk of this.callStreamApi(request)) {
+          emittedCharacters += chunk.content.length;
+          yield chunk;
+        }
+
+        log.info(
+          {
+            model: resolveDeepSeekModel(this.config.model),
+            latencyMs: Date.now() - startTime,
+            emittedCharacters,
+          },
+          'DeepSeek stream completed'
+        );
+        return;
+      } catch (error) {
+        request.signal?.throwIfAborted();
+        // A reader may already have rendered a prefix; never mix two replies.
+        if (emittedCharacters || attempt === maxAttempts || (error instanceof DeepSeekHttpError && error.status === 429)
+          || !this.shouldRetry(error as Error)) throw error;
+        await abortableDelay(Math.min(750 * 2 ** (attempt - 1), 2500), request.signal);
+      }
+    }
   }
 
   private async callApi(
@@ -166,36 +196,34 @@ export class DeepSeekProvider implements AIProviderInterface {
       });
 
       if (!response.ok) {
-        const errorBody = await response.text().catch(() => 'No response body');
-        throw new Error(
-          `DeepSeek API error ${response.status}: ${errorBody}`
-        );
+        await response.body?.cancel().catch(() => {});
+        throw new DeepSeekHttpError(response.status);
       }
 
       const responseText = await response.text();
       const contentType = response.headers.get('content-type') || '';
 
       if (!contentType.toLowerCase().includes('application/json')) {
-        throw new Error(
-          `DeepSeek returned a non-JSON response: ${responseText.slice(0, 160)}`
-        );
+        throw new Error('DeepSeek returned a non-JSON response');
       }
 
-      let data: any;
+      let data: {
+        choices?: { message?: { content?: unknown } }[];
+        model?: string;
+        usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+      } | null;
       try {
         data = JSON.parse(responseText);
-      } catch (error) {
-        throw new Error(
-          `DeepSeek returned invalid JSON: ${(error as Error).message}`
-        );
+      } catch {
+        throw new Error('DeepSeek returned invalid JSON');
       }
 
-      if (!data.choices || data.choices.length === 0) {
+      if (!data?.choices?.length) {
         throw new Error('DeepSeek API returned no choices');
       }
 
-      const content = data.choices[0].message?.content;
-      if (!content) {
+      const content = data.choices[0]?.message?.content;
+      if (typeof content !== 'string' || !content.trim()) {
         throw new Error('DeepSeek API returned empty content');
       }
 
@@ -227,7 +255,10 @@ export class DeepSeekProvider implements AIProviderInterface {
       this.config.timeoutMs
     );
 
+    const signal = request.signal ? AbortSignal.any([controller.signal, request.signal]) : controller.signal;
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     try {
+      signal.throwIfAborted();
       const response = await fetch(url, {
         method: 'POST',
         headers: {
@@ -236,79 +267,55 @@ export class DeepSeekProvider implements AIProviderInterface {
           Authorization: `Bearer ${this.config.apiKey}`,
         },
         body: JSON.stringify(this.buildPayload(request, true)),
-        signal: request.signal ? AbortSignal.any([controller.signal, request.signal]) : controller.signal,
+        signal,
       });
 
       if (!response.ok) {
-        const errorBody = await response.text().catch(() => 'No response body');
-        throw new Error(
-          `DeepSeek stream API error ${response.status}: ${errorBody.slice(0, 400)}`
-        );
+        await response.body?.cancel().catch(() => {});
+        throw new DeepSeekHttpError(response.status);
       }
 
       if (!response.body) {
         throw new Error('DeepSeek stream returned no response body');
       }
 
-      const reader = response.body.getReader();
+      reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
-
-      const emitBufferedEvents = function* (
-        text: string,
-        flush = false
-      ): Generator<AICompletionStreamChunk> {
-        buffer += text;
+      while (true) {
+        signal.throwIfAborted();
+        const { done, value } = await reader.read();
+        buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
         const lines = buffer.split(/\r?\n/);
-        buffer = flush ? '' : lines.pop() || '';
+        buffer = done ? '' : lines.pop() || '';
 
         for (const line of lines) {
           const trimmed = line.trim();
-          if (!trimmed || trimmed.startsWith(':')) {
-            continue;
-          }
-          if (!trimmed.startsWith('data:')) {
-            continue;
-          }
+          if (!trimmed.startsWith('data:')) continue;
+          const raw = trimmed.slice(5).trim();
+          if (!raw) continue;
+          // Some gateways keep the connection alive after the completion ends.
+          if (raw === '[DONE]') return;
 
-          const dataText = trimmed.slice(5).trim();
-          if (!dataText || dataText === '[DONE]') {
-            continue;
-          }
-
-          let data: any;
+          let data;
           try {
-            data = JSON.parse(dataText);
+            data = JSON.parse(raw);
           } catch {
             continue;
           }
 
-          const content = data.choices?.[0]?.delta?.content || '';
-          if (content) {
-            yield { content };
-          }
-        }
-      };
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) {
-          break;
+          if (data?.error) throw new Error('DeepSeek reported an upstream stream error');
+          const content = data?.choices?.[0]?.delta?.content;
+          if (typeof content === 'string' && content) yield { content };
         }
 
-        for (const chunk of emitBufferedEvents(
-          decoder.decode(value, { stream: true })
-        )) {
-          yield chunk;
-        }
-      }
-
-      for (const chunk of emitBufferedEvents(decoder.decode(), true)) {
-        yield chunk;
+        if (done) return;
       }
     } finally {
       controller.abort();
       clearTimeout(timeout);
+      await reader?.cancel().catch(() => {});
+      reader?.releaseLock();
     }
   }
 
@@ -339,19 +346,23 @@ export class DeepSeekProvider implements AIProviderInterface {
     if (error.name === 'AbortError') {
       return `Connection timed out after ${this.config.timeoutMs}ms`;
     }
-    if (error.message.includes('401')) {
+    const status = error instanceof DeepSeekHttpError ? error.status : undefined;
+    if (status === 401) {
       return 'Authentication failed: Invalid API key';
     }
-    if (error.message.includes('403')) {
+    if (status === 403) {
       return 'Access denied: Check API key permissions';
     }
-    if (error.message.includes('404')) {
+    if (status === 404) {
       return 'Model not found: Check model name and base URL';
     }
-    if (error.message.includes('429')) {
+    if (status === 429) {
       return 'Rate limited: Too many requests';
     }
-    if (error.message.includes('500') || error.message.includes('502') || error.message.includes('503')) {
+    if (status === 402) {
+      return 'Insufficient balance: Check DeepSeek billing';
+    }
+    if (status !== undefined && status >= 500) {
       return 'Server error: DeepSeek API is temporarily unavailable';
     }
     if (
@@ -368,16 +379,14 @@ export class DeepSeekProvider implements AIProviderInterface {
   }
 
   private shouldRetry(error: Error): boolean {
+    if (error instanceof DeepSeekHttpError) {
+      return error.status === 429 || error.status >= 500;
+    }
     if (error.name === 'AbortError') {
       return true;
     }
 
     return (
-      error.message.includes('429') ||
-      error.message.includes('500') ||
-      error.message.includes('502') ||
-      error.message.includes('503') ||
-      error.message.includes('504') ||
       error.message.includes('empty content') ||
       error.message.includes('fetch') ||
       error.message.includes('ECONNREFUSED')

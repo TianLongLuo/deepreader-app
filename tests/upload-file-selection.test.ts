@@ -76,3 +76,28 @@ it('ignores a delayed signature result after a newer selection', async () => {
   expect(screen.queryByText('slow-download')).toBeNull();
   expect(screen.getByText('latest.pdf')).toBeTruthy();
 });
+
+it.each([
+  [413, '<html>Request Entity Too Large</html>', '文件超过服务器上传上限'],
+  [401, '{"error":"Authentication required"}', '登录已过期'],
+  [403, '<html>Forbidden</html>', '服务器拒绝了本次上传'],
+  [415, '{"error":"文件内容与类型不符。"}', '文件内容与类型不符'],
+  [504, '<html>Gateway Timeout</html>', '查看书库是否已收到'],
+])('keeps the selected file and reports actionable HTTP %i upload errors', async (status, responseText, hint) => {
+  class FailedUpload {
+    upload = {};
+    status = status;
+    responseText = responseText;
+    onload?: () => void;
+    open() {}
+    send() { queueMicrotask(() => this.onload?.()); }
+    abort() {}
+  }
+  vi.stubGlobal('XMLHttpRequest', FailedUpload);
+  render(createElement(UploadPage));
+  choose(new File(['fixture'], 'retry.epub', { type: 'application/epub+zip' }));
+  fireEvent.click(screen.getByRole('button', { name: '导入书籍' }));
+  expect((await screen.findByRole('alert')).textContent).toContain(hint);
+  expect(screen.getByText('retry.epub')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '导入书籍' })).toHaveProperty('disabled', false);
+});

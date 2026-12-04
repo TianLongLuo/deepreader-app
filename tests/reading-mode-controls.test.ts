@@ -3,7 +3,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {createElement} from 'react';
 import {cleanup,fireEvent,render,screen} from '@testing-library/react';
 import {ReadingModeControls} from '@/components/reader/reading-mode-controls';
-const props={format:'epub-reflowable' as const,preferences:{flow:'paginated' as const,semanticFlip:true,targets:{en:'en' as const,es:'en' as const}},sourceLanguage:'es' as const,busy:false,status:'',onFlow:vi.fn(),onFlip:vi.fn(),onTarget:vi.fn(),onRetry:vi.fn()};
+const props={format:'epub-reflowable' as const,preferences:{flow:'paginated' as const,semanticFlip:true,autoPronounce:false,targets:{en:'en' as const,es:'en' as const}},sourceLanguage:'es' as const,busy:false,status:'',onFlow:vi.fn(),onFlip:vi.fn(),onTarget:vi.fn(),onRetry:vi.fn()};
 afterEach(()=>{cleanup();vi.clearAllMocks();});
 it('offers labeled flow, flip checkbox and three target languages with touch-sized controls',()=>{
  const h=render(createElement(ReadingModeControls,props));const flow=screen.getByLabelText('阅读方式'),flip=screen.getByLabelText('语义翻牌'),target=screen.getByLabelText('翻牌语言');expect(target.querySelectorAll('option')).toHaveLength(3);fireEvent.change(flow,{target:{value:'vertical'}});expect(props.onFlow).toHaveBeenCalledWith('vertical');fireEvent.click(flip);expect(props.onFlip).toHaveBeenCalledWith(false);fireEvent.change(target,{target:{value:'zh'}});expect(props.onTarget).toHaveBeenCalledWith('zh');expect(h.container.textContent).toContain('中文');

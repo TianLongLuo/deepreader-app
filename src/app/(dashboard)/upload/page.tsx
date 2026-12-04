@@ -87,8 +87,23 @@ export default function UploadPage() {
         const xhr=new XMLHttpRequest();uploadRequest.current=xhr;
         xhr.open('POST','/api/documents/upload');
         xhr.upload.onprogress=e=>{if(e.lengthComputable)setPhase(e.loaded===e.total?'正在保存书籍…':'上传文件 '+Math.round(e.loaded/e.total*100)+'%');};
-        xhr.onload=()=>{try{const result=JSON.parse(xhr.responseText);if(xhr.status>=200&&xhr.status<300&&result.success)resolve();else reject(new Error(result.error||'上传失败，请重试。'));}catch{reject(new Error('服务器响应异常，请重试。'));}};
-        xhr.onerror=()=>reject(new Error('网络连接失败，请重试。'));
+        xhr.onload = () => {
+          // A reverse proxy may send HTML instead of the application's JSON.
+          const {status} = xhr;
+          if (status === 413) return reject(new Error('文件超过服务器上传上限，请选择较小的文件。'));
+          if (status === 401) return reject(new Error('登录已过期，请重新登录后导入。'));
+          if (status === 403) return reject(new Error('服务器拒绝了本次上传，请刷新页面后重试。'));
+          if (status === 408 || status === 504) return reject(new Error('上传请求超时，请先查看书库是否已收到，再重试。'));
+          if (status >= 500) return reject(new Error(`服务器暂时未能完成上传（${status}），请先检查书库后再重试。`));
+          try {
+            const result = JSON.parse(xhr.responseText);
+            if (status >= 200 && status < 300 && result?.success === true) return resolve();
+            reject(new Error(typeof result?.error === 'string' && result.error ? result.error : '上传失败，请重试。'));
+          } catch {
+            reject(new Error('服务器响应异常，请先检查书库后再重试。'));
+          }
+        };
+        xhr.onerror=()=>reject(new Error('网络连接中断，请先查看书库是否已收到，再重试。'));
         xhr.onabort=()=>reject(new Error('已取消上传。'));
         xhr.send(form);
       });

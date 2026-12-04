@@ -20,7 +20,7 @@ AI 密钥在管理员后台配置。注册后可直接阅读；能否使用共�
 ## 反向代理示例
 在已有 HTTPS Nginx server 块中设置：
 ```
-client_max_body_size 200m;
+client_max_body_size 205m;
 location / {
   proxy_pass http://127.0.0.1:3000;
   proxy_set_header Host $host;
@@ -29,6 +29,8 @@ location / {
   proxy_read_timeout 300s;
 }
 ```
+代理限制的是整个请求体，不只是文件。默认应用上限为 200 MiB，示例的 `205m` 为 multipart 包装留出余量；如调整 `MAX_UPLOAD_SIZE`，也应核对代理或 CDN 的请求体限制。
+
 阻止公网直接访问 3000；将 `AUTH_TRUST_PROXY="true"`，只信任由该代理覆盖的 `X-Real-IP`。未配置可信代理时，请求共享保守的 IP 限流桶；账号另有限流。不要直接信任客户端传入的 IP 头。
 
 ## 更新旧服务器（先备份）
