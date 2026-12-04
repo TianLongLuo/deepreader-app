@@ -1,28 +1,39 @@
 // @vitest-environment jsdom
 import {createElement} from 'react';
-import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,renderHook,screen} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import WordLookupContent from '@/components/reader/word-lookup-content';
-const silentPronunciation={automatic:false,notice:'',play:()=>{},setAutomatic:()=>{}};
+import AppearanceSettings from '@/components/settings/appearance-settings';
+import {useReadingPreferences} from '@/components/reader/reading-preferences';
+const silentPronunciation={notice:'',play:()=>{}};
 import {useReaderStore} from '@/hooks/use-reader-store';
 
 const inertAnswer=vi.hoisted(()=>({answer:null,draft:'',busy:false,error:'',start:vi.fn(),stop:vi.fn(),reset:vi.fn()}));
 vi.mock('@/hooks/use-reading-answer-stream',()=>({useReadingAnswerStream:()=>inertAnswer}));
-afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+afterEach(()=>{cleanup();localStorage.clear();vi.unstubAllGlobals();});
 
-it('displays the IPA next to the headword and leaves repeat and automatic controls independent',async()=>{
+it('displays IPA and manual playback without the automatic preference in the popup',async()=>{
  useReaderStore.setState({sourceLanguage:'es',bilingualMode:true,explanationLanguage:'Chinese'});
  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({word:'casa',phonetic:'/ˈkasa/',meanings:[]})));
- const play=vi.fn(),setAutomatic=vi.fn();
- const props={userId:'ipa-test',documentId:'book',selection:{text:'casa',location:'loc'},entries:[],onSave:async()=>{},pronunciation:{play,setAutomatic,automatic:false,notice:''}};
- const view=render(createElement(WordLookupContent,props));
+ const play=vi.fn();
+ render(createElement(WordLookupContent,{userId:'ipa-test',documentId:'book',selection:{text:'casa',location:'loc'},entries:[],onSave:async()=>{},pronunciation:{play,notice:''}}));
  expect(await screen.findByText('/ˈkasa/')).toBeTruthy();
- const automatic=screen.getByRole('switch',{name:'自动发音'});
- expect(automatic.getAttribute('aria-checked')).toBe('false');
- fireEvent.click(automatic);expect(setAutomatic).toHaveBeenCalledWith(true);expect(play).not.toHaveBeenCalled();
- view.rerender(createElement(WordLookupContent,{...props,pronunciation:{...props.pronunciation,automatic:true}}));
- expect(automatic.getAttribute('aria-checked')).toBe('true');
+ expect(screen.queryByRole('switch',{name:'自动发音'})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'朗读单词'}));expect(play).toHaveBeenCalledWith('casa','es',undefined);
+});
+
+it('moves automatic pronunciation to dashboard settings and updates the account’s reader preference',()=>{
+ const userId='settings-pronunciation', reader=renderHook(()=>useReadingPreferences(userId));
+ const view=render(createElement(AppearanceSettings,{userId}));
+ const setting=()=>screen.getByRole('switch',{name:'自动发音'});
+ expect(setting().getAttribute('aria-checked')).toBe('false');
+ fireEvent.click(setting());
+ expect(reader.result.current.preferences.autoPronounce).toBe(true);
+ expect(JSON.parse(localStorage.getItem('deepreader-reading:'+userId)!).preferences.autoPronounce).toBe(true);
+ view.rerender(createElement(AppearanceSettings,{userId:'settings-pronunciation-other'}));
+ expect(setting().getAttribute('aria-checked')).toBe('false');
+ view.rerender(createElement(AppearanceSettings,{userId}));
+ expect(setting().getAttribute('aria-checked')).toBe('true');
 });
 
 it('does not show an earlier word’s IPA when another lookup response arrives late',async()=>{
@@ -38,7 +49,6 @@ it('does not show an earlier word’s IPA when another lookup response arrives l
 });
 
 it('starts auto speech within the lookup handler and cancels it when a new word replaces it',async()=>{
- const {renderHook}=await import('@testing-library/react');
  const {useLookupPronunciation}=await import('@/components/reader/use-lookup-pronunciation');
  const spoken:Array<{text:string;lang:string;onend?:()=>void;onerror?:()=>void}>=[];
  class Utterance {lang='';constructor(public text:string){}}

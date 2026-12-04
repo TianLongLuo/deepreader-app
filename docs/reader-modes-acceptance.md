@@ -20,6 +20,21 @@
 
 `node scripts/qa/reader-streaming.mjs --port 3018` 只监听 127.0.0.1，真实组件、合成书、mock API。用已安装 Playwright CLI 的 page 执行 `scripts/qa/reader-modes.browser.mjs` 导出的 `runReaderModesQA`、`runReaderGrowthQA`、`runReaderTailQA`、`runReaderFaultQA`、`runReaderUnsupportedQA`、`runReaderLifecycleQA`、`runReaderLegacyQA`、`runReaderFixtureIsolationQA`。CLI VM 不支持动态 import 时，把模块函数源码内联给 run-code；不安装生产 Playwright 依赖。
 
+旧 EPUB 定位回归运行 `scripts/qa/reader-epub-restore.browser.mjs` 的 `runEpubReadingRestoreQA`。覆盖西语正文、章节末尾对话、无文本目录标记，以及找不到节点、偏移越界、章节缺失三种旧位置；确认失败时无进度写入，显式恢复后才保存。启用上述 fixture 后可直接执行：
+
+```sh
+probe="$(mktemp /tmp/deepreader-restore-qa.XXXXXX)"
+{
+  printf 'async page => {\n'
+  sed 's/^export async function runEpubReadingRestoreQA/async function runEpubReadingRestoreQA/' scripts/qa/reader-epub-restore.browser.mjs
+  printf '\nreturn runEpubReadingRestoreQA(page);\n}\n'
+} > "$probe"
+playwright-cli -s=deepreader-restore-qa open http://127.0.0.1:3018/
+playwright-cli -s=deepreader-restore-qa run-code --filename "$probe"
+playwright-cli -s=deepreader-restore-qa close
+rm -f "$probe"
+```
+
 mock 的 active 统计计数提供商工作，不把已经完成的 HTTP 连接当作提供商仍忙；上限两任务。mock 故障接口仅 loopback：`/__qa_fault` 的 429、503、deferred、long。
 
 ## 真实模型独立门槛

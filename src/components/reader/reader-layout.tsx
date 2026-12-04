@@ -41,7 +41,7 @@ import {ReadingModeControls} from './reading-mode-controls';
 import {useReadingAIEpoch} from '@/lib/reading-ai-epoch';
 import {createReaderAIClientBudget} from './reader-ai-budget';
 import {createReadingRestoreController,type RestoreReason} from './reading-restore';
-import {createEpubReadingSession,type SessionContents} from './epub-reading-session';
+import {createEpubReadingSession,EpubRestoreTimeoutError,InvalidEpubAnchorError,type SessionContents} from './epub-reading-session';
 import {mapLoadedView,type EpubReflowPort,type LoadedViewPort} from './epub-engine-adapter';
 import { BookOpenText, BookmarkPlus } from 'lucide-react';
 import { validSourceLanguage } from './language-tools';
@@ -53,7 +53,7 @@ import ReaderToolbar from './reader-toolbar';
 import MeaningGroupControl from './meaning-group-control';
 import {useMeaningGroupReading} from '@/hooks/use-meaning-group-reading';
 import { formatPdfPageLocation, parsePdfPageLocation, pdfPageProgress } from './pdf-location';
-import { createProgressSync } from './progress-sync';
+import { createProgressSync, type ReadingProgressSnapshot } from './progress-sync';
 import WordLookupContent from './word-lookup-content';
 import ReaderUtilities from './reader-utilities';
 import ReadingTools, { readingRequest, type ReadingEntry, type ReadingSelection } from './reading-tools';
@@ -227,6 +227,8 @@ type PinnedEngine={started?:Promise<unknown>;manager?:Omit<ContinuousManagerPort
  on(name:string,fn:(value:unknown)=>void):void;off(name:string,fn:(value:unknown)=>void):void;
  hooks:{content:{register(fn:(contents:SessionContents)=>void):void;deregister(fn:(contents:SessionContents)=>void):void}}};
 type EpubSession=ReturnType<typeof createEpubReadingSession>;
+type RestoreAttempt={anchor:ReadingProgressSnapshot;reason:RestoreReason};
+type RestoreFailure='invalid'|'timeout'|'other';
 
 const MIN_INTERACTIVE_PARAGRAPH_LENGTH = 20;
 const WHEEL_PAGE_TURN_THRESHOLD = 70;
@@ -1088,7 +1090,11 @@ export default function ReaderLayout({
   const flowRef=useRef(flow);flowRef.current=fixedLayout?'paginated':flow;
   const sessionRef=useRef<EpubSession|null>(null);
   const initialAnchorRef=useRef({location:'',percentage:0});
-  const runRestoreRef=useRef<(anchor:{location:string;percentage:number},reason:RestoreReason)=>void>(()=>{});
+  const restoreAttemptRef=useRef<RestoreAttempt|null>(null);
+  const retryReasonRef=useRef<RestoreReason>('initial');
+  const [epubAttempt,setEpubAttempt]=useState(0);
+  const [restoreFailure,setRestoreFailure]=useState<RestoreFailure|null>(null);
+  const runRestoreRef=useRef<(anchor:ReadingProgressSnapshot,reason:RestoreReason)=>void>(()=>{});
   const [syncError, setSyncError] = useState('');
   // This queue survives effect resubscriptions while the keyed reader stays mounted.
   const [progressSync] = useState(() => createProgressSync(
@@ -1911,14 +1917,38 @@ export default function ReaderLayout({
 
 
   runRestoreRef.current=(anchor,reason)=>{
-    setReadingReady(false);
-    const current=sessionRef.current;void current?.restoreTo(anchor,reason).catch(error=>{if(sessionRef.current===current)setSyncError(error instanceof Error?error.message:'阅读定位失败，请重试。');});
+    const current=sessionRef.current;if(!current)return;
+    const attempt={anchor,reason};restoreAttemptRef.current=attempt;
+    setReadingReady(false);setRestoreFailure(null);
+    void current.restoreTo(anchor,reason).catch(error=>{
+      if(sessionRef.current!==current||restoreAttemptRef.current!==attempt)return;
+      setRestoreFailure(error instanceof InvalidEpubAnchorError?'invalid':error instanceof EpubRestoreTimeoutError?'timeout':'other');
+    });
+  };
+  const retryRestore=(attempt:RestoreAttempt)=>{
+    sessionRef.current?.dispose();sessionRef.current=null;renditionRef.current=null;epubContentsRef.current=[];
+    initialAnchorRef.current=attempt.anchor;retryReasonRef.current=attempt.reason;
+    setReadingReady(false);setReadingPhase('restoring');setRestoreFailure(null);
+    setEpubAttempt(value=>value+1);
+  };
+  const attemptedAnchor=restoreAttemptRef.current?.anchor;
+  const previousAnchor=restore.lastConfirmed();
+  const recoveryAnchor=Boolean(previousAnchor?.location&&previousAnchor.location!==attemptedAnchor?.location)?previousAnchor:null;
+  let chapterStart:string|undefined;
+  if(readingPhase==='error'&&restoreFailure==='invalid'&&attemptedAnchor?.location){
+    try{const section=renditionRef.current?.book?.section(attemptedAnchor.location);if(section)chapterStart=String(section.index);}catch{}
+  }
+  const resumeFrom=(anchor:ReadingProgressSnapshot)=>{
+    // A stale deep link should not override the new saved position on reload.
+    const url=new URL(window.location.href);
+    if(attemptedAnchor?.location&&url.searchParams.get('location')===attemptedAnchor.location){url.searchParams.delete('location');window.history.replaceState(window.history.state,'',url);}
+    retryRestore({anchor,reason:'initial'});
   };
   const changeFlow=(next:ReadingFlow)=>{
     if(next===flowRef.current||fixedLayout)return;
     const anchor=restore.lastConfirmed()??initialAnchorRef.current;
     restore.begin(anchor,'flow');setReadingReady(false);setReadingPhase('restoring');
-    initialAnchorRef.current=anchor;
+    initialAnchorRef.current=anchor;retryReasonRef.current='flow';setRestoreFailure(null);
     sessionRef.current?.dispose();sessionRef.current=null;epubContentsRef.current=[];
     clearUnderlineAnnotations();closeExplanationPanel();setToolsOpen(false);setShowDetailed(false);
     flowRef.current=next;setFlow(next);
@@ -1937,21 +1967,64 @@ export default function ReaderLayout({
       check:()=>engine.manager?.check?.()??Promise.resolve(),update:offset=>engine.manager?.update?.(offset)??Promise.resolve(),scrollBy:(x,y,silent)=>engine.manager?.scrollBy(x,y,silent),
     };
     let offScrollSync:(()=>void)|undefined;
+    const displayedAnchor=(cfi:string)=>{
+      const anchor=new EpubCFI(cfi),collection=engine.views?.(),views=Array.isArray(collection)?collection:collection?.all()??[];
+      const view=views.find(v=>(v as EngineView & {section?:{index:number}}).section?.index===anchor.spinePos&&v.iframe?.isConnected&&v.contents?.document);
+      if(!view?.iframe)return null;
+      const doc=view.contents.document;
+      try{
+        const range=anchor.toRange(doc);
+        return {frame:view.iframe,range:range&&doc.documentElement.contains(range.startContainer)?range:null};
+      }catch{return {frame:view.iframe,range:null};}
+    };
+    // Read the start caret rather than the full selection or paragraph: its
+    // bounding box can intersect a different page from the saved character.
+    const measureAnchor=(cfi:string)=>{
+      const resolved=displayedAnchor(cfi);if(!resolved?.range)return null;
+      const {frame,range}=resolved;range.collapse(true);
+      let rect=range.getBoundingClientRect();
+      if(!rect.height&&range.startContainer.nodeType===3){
+        const text=range.startContainer.textContent??'',offset=range.startOffset;
+        if(offset<text.length){range.setEnd(range.startContainer,offset+((text.codePointAt(offset)??0)>0xffff?2:1));rect=range.getBoundingClientRect();}
+      }
+      if(!rect.height&&range.startContainer.nodeType===1){
+        const element=range.startContainer as Element;
+        const target=element.childNodes[range.startOffset];
+        const structural=target?.nodeType===1?target as Element:element;
+        const box=structural.getClientRects()[0];
+        if(box){
+          // Empty TOC markers have a real layout position but no area or text
+          // for epub.js mapping. Test the marker's own point, not the paragraph.
+          const emptyMarker=structural===element&&range.startOffset===0&&element.matches('a[id],a[name]')&&!element.textContent?.trim();
+          const style=element.ownerDocument.defaultView?.getComputedStyle(element);
+          if((box.height||emptyMarker)&&style?.display!=='none'&&style?.visibility==='visible'&&!element.closest('[hidden],[aria-hidden="true"]'))rect=new DOMRect(box.left,box.top,1,1);
+        }
+      }
+      if(!rect.height)return null;
+      const frameRect=frame.getBoundingClientRect();
+      const sourceRect={left:rect.left+frameRect.left,right:Math.max(rect.right,rect.left+1)+frameRect.left,top:rect.top+frameRect.top,bottom:rect.bottom+frameRect.top};
+      return {sourceRect,frameRect};
+    };
     const port:EpubReflowPort={
       dispose:()=>offScrollSync?.(),
       get manager(){return adaptedManager;},
       views(){const collection=engine.views?.();const views=Array.isArray(collection)?collection:collection?.all()??[];return views.filter(v=>v.contents?.document&&v.iframe?.isConnected!==false).map(v=>{return mapLoadedView(mappedViews,v);});},
       geometry(){const reading=containerRef.current?.querySelector('[data-reading-body]')?.getBoundingClientRect();if(!reading)return null;const browserRect={left:0,top:0,right:window.innerWidth,bottom:window.innerHeight};return readingWindowGeometry({flow:flowRef.current,readingRect:reading,browserRect,scrollRect:engine.manager?.container?.getBoundingClientRect(),layoutDelta:engine.manager?.layout?.delta});},
       alignAnchor:cfi=>{
-       const spine=new EpubCFI(cfi).spinePos,collection=engine.views?.(),views=Array.isArray(collection)?collection:collection?.all()??[];
-       const view=views.find(v=>(v as EngineView & {section?:{index:number}}).section?.index===spine);if(!view?.iframe)return;
-       const range=new EpubCFI(cfi).toRange(view.contents.document);if(!range)return;
-       if(range.collapsed&&range.startContainer.nodeType===3){const text=range.startContainer.textContent??'',start=range.startOffset,length=text.codePointAt(start)!>0xffff?2:1;if(start<text.length)range.setEnd(range.startContainer,start+length);}
-       const r=range.getBoundingClientRect(),frame=view.iframe.getBoundingClientRect(),g=port.geometry();if(!g||!r.width||!r.height)return;
-       const delta=anchorScrollDelta(g,{left:r.left+frame.left,right:r.right+frame.left,top:r.top+frame.top,bottom:r.bottom+frame.top});if(delta.x||delta.y)adaptedManager.scrollBy(delta.x,delta.y,true);
+       const measured=measureAnchor(cfi),g=port.geometry();if(!g||!measured)return;
+       const delta=anchorScrollDelta(g,measured.sourceRect);if(delta.x||delta.y)adaptedManager.scrollBy(delta.x,delta.y,true);
       },display:target=>{return Promise.resolve(target?rendition.display(target):rendition.display(0));},reportLocation:()=>engine.reportLocation(),nextFrame:()=>new Promise(resolve=>window.requestAnimationFrame(()=>resolve())),
     };
-    const session=createEpubReadingSession({runtime:{port,ready:async()=>{await (engine.started??Promise.resolve());if(!offScrollSync&&engine.manager)offScrollSync=installContinuousScrollSync(engine.manager as unknown as Parameters<typeof installContinuousScrollSync>[0]);},on:(name,fn)=>engine.on(name,fn),off:(name,fn)=>engine.off(name,fn),content:engine.hooks.content,anchorForTarget:target=>{
+    const session=createEpubReadingSession({runtime:{port,ready:async()=>{await (engine.started??Promise.resolve());if(!offScrollSync&&engine.manager)offScrollSync=installContinuousScrollSync(engine.manager as unknown as Parameters<typeof installContinuousScrollSync>[0]);},on:(name,fn)=>engine.on(name,fn),off:(name,fn)=>engine.off(name,fn),content:engine.hooks.content,displayTargetForAnchor:cfi=>{
+       try{const section=rendition.book?.section(cfi);if(section)return String(section.index);}catch{}
+       throw new InvalidEpubAnchorError();
+      },isAnchorValid:cfi=>{
+       const resolved=displayedAnchor(cfi);return resolved?Boolean(resolved.range):null;
+      },isAnchorVisible:cfi=>{
+       const g=port.geometry(),measured=measureAnchor(cfi);if(!g||!measured)return false;
+       const {frameRect:f,sourceRect:r}=measured,v=g.visible;
+       return Math.min(r.right,f.right,v.right)>Math.max(r.left,f.left,v.left)&&Math.min(r.bottom,f.bottom,v.bottom)>Math.max(r.top,f.top,v.top);
+      },anchorForTarget:target=>{
        const section=target?rendition.book?.section(target):rendition.book?.section(0);if(!section)return null;
        const content=epubContentsRef.current.find(c=>{try{const range=c.document.createRange();range.selectNodeContents(c.document.body);range.collapse(true);return new EpubCFI(c.cfiFromRange(range)).spinePos===section.index;}catch{return false;}});if(!content)return null;
        const fragment=target.includes('#')?decodeURIComponent(target.slice(target.indexOf('#')+1)):'';
@@ -2010,7 +2083,7 @@ export default function ReaderLayout({
       if(!validSourceLanguage(new URLSearchParams(window.location.search).get('sourceLanguage'))&&!validSourceLanguage(document.language??null)){const language=validSourceLanguage(metadata.language?.toLowerCase().split(/[-_]/)[0]??null);if(language)setSourceLanguage(language);}
     }).catch(()=>{});
     void rendition.book?.ready?.then(async()=>{await rendition.book?.locations?.generate(1600);if(sessionRef.current!==session)return;const confirmed=restore.lastConfirmed();if(confirmed&&restore.phase()==='ready'){const ratio=rendition.book?.locations?.percentageFromCfi(confirmed.location);if(typeof ratio==='number'&&Number.isFinite(ratio)&&ratio>=0){const snapshot={...confirmed,percentage:Math.min(100,ratio*100)};if(restore.confirmProgress(restore.generation(),snapshot)){progressRef.current=snapshot;setEpubPercentage(snapshot.percentage);}}}}).catch(()=>{});
-    if(readingLoadedRef.current)runRestoreRef.current(initialAnchorRef.current,'initial');
+    if(readingLoadedRef.current){const reason=retryReasonRef.current;retryReasonRef.current='initial';runRestoreRef.current(initialAnchorRef.current,reason);}
   };
   useEffect(()=>()=>{sessionRef.current?.dispose();sessionRef.current=null;},[]);
 
@@ -2228,6 +2301,7 @@ export default function ReaderLayout({
   useEffect(()=>{
     if(!readingLoaded)return;
     const save=()=>{
+      if(document.fileType==='EPUB'&&restore.phase()!=='ready')return;
       if(document.fileType!=='EPUB'&&pendingRestore.current)return;
       let progress=document.fileType==='EPUB'?restore.lastConfirmed():progressRef.current;
       if(!progress)return;
@@ -2456,7 +2530,15 @@ export default function ReaderLayout({
         </>
       ) : null}
 
-      {document.fileType==='EPUB'&&readingPhase==='error'&&<button type="button" className="absolute bottom-8 left-4 z-20 rounded-lg border bg-card px-3 py-2 text-sm" onClick={()=>{setSyncError('');runRestoreRef.current(restore.lastConfirmed()??initialAnchorRef.current,'initial');}}>重试阅读定位</button>}
+      {document.fileType==='EPUB'&&readingPhase==='error'&&<div className="absolute inset-x-4 bottom-8 z-20 max-w-sm rounded-xl border border-border bg-card p-3 text-sm text-card-foreground shadow-lg">
+        <p role="alert" className="font-medium">{restoreFailure==='invalid'?'原阅读位置已失效':restoreFailure==='timeout'?'恢复阅读位置超时':'阅读位置暂未恢复'}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{previousAnchor?'已保存的进度未被覆盖。':'重新定位后即可继续阅读。'}</p>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+          {restoreFailure!=='invalid'&&<button type="button" className="min-h-9 font-medium text-primary" onClick={()=>retryRestore(restoreAttemptRef.current??{anchor:initialAnchorRef.current,reason:'initial'})}>重试阅读定位</button>}
+          {recoveryAnchor?<button type="button" className="min-h-9 text-primary" onClick={()=>resumeFrom(recoveryAnchor)}>返回已保存的位置</button>:
+           restoreFailure==='invalid'&&<button type="button" className="min-h-9 font-medium text-primary" onClick={()=>resumeFrom({location:chapterStart??'',percentage:0})}>{chapterStart?'从本章开头继续':'从书首继续'}</button>}
+        </div>
+      </div>}
       {syncError&&<div role="alert" className="absolute bottom-20 left-4 z-20 max-w-sm rounded-xl bg-red-50 p-3 text-sm text-red-800">阅读同步失败：{syncError}。稍后将自动重试。</div>}
 
       <div className="sr-only" aria-live="polite">{semanticFlip.lastChange&&<><span lang={sourceLanguage}>{semanticFlip.lastChange.original}</span>{' → '}<span lang={flipDomain.targetLanguage}>{semanticFlip.lastChange.replacement}</span></>}</div>
@@ -2478,18 +2560,20 @@ export default function ReaderLayout({
                 onExplanationReady={handleExplanationReady}
               />
       ) : (
-<WordLookupContent userId={currentUser.id} documentId={document.id} selection={toolSelection} entries={entries} onSave={saveReadingEntry} pronunciation={{automatic:readingPreferences.preferences.autoPronounce,notice:lookupSpeechNotice,play:playLookup,setAutomatic:enabled=>{readingPreferences.setAutoPronounce(enabled);if(!enabled)stopLookup();}}}/>
+<WordLookupContent userId={currentUser.id} documentId={document.id} selection={toolSelection} entries={entries} onSave={saveReadingEntry} pronunciation={{notice:lookupSpeechNotice,play:playLookup}}/>
       )}>
       <div className="relative h-full min-h-0">
         {document.fileType === 'EPUB' ? (
           <>
           <ReactReader
-            key={`${document.id}:${flow}:${fixedLayout}`}
+            key={`${document.id}:${flow}:${fixedLayout}:${epubAttempt}`}
             epubOptions={fixedLayout?{}:readingFlowOptions(flow)}
             url={`/api/documents/${document.id}/raw`}
             title={document.title}
             showToc={false}
-            location={location}
+            // EPUB navigation is owned by the restore session; a changing controlled
+            // prop would send a second native display to any differing range start.
+            location={0}
             locationChanged={handleLocationChanged}
             tocChanged={(toc) => setTocItems(toc as TocItem[])}
             getRendition={getRendition}

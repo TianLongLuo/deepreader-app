@@ -11,7 +11,8 @@ function makeRendition(doc:Document){
  const hooks=new Set<(contents:unknown)=>void>(),events=new Map<string,Set<(value:unknown)=>void>>();let size=600;
  const content={document:doc,window:doc.defaultView!,addStylesheetCss:()=>{},cfiFromRange:(r:Range)=>new EpubCFI(r,'/6/2[ch1]').toString()};
  doc.body.innerHTML='<p>CAT after CAT. Book paragraph with sufficient prose.</p>';
- const view={document:doc,contents:{...content,resizeCheck:()=>{}},layout:{delta:1200,format:()=>{}},displayed:true,rendered:true,expand:()=>{},width:()=>1200,height:()=>size,iframe:doc.defaultView!.frameElement};
+ const view={document:doc,contents:{...content,resizeCheck:()=>{}},section:{index:0},layout:{delta:1200,format:()=>{}},displayed:true,rendered:true,expand:()=>{},width:()=>1200,height:()=>size,iframe:doc.defaultView!.frameElement};
+ Object.defineProperty(doc.defaultView!.Range.prototype,'getBoundingClientRect',{configurable:true,value:()=>new DOMRect()});
  const emit=(name:string,value:unknown)=>events.get(name)?.forEach(fn=>fn(value));
  const rendition={content,hooks:{content:{register:(fn:(c:unknown)=>void)=>{hooks.add(fn);},deregister:(fn:(c:unknown)=>void)=>{hooks.delete(fn);}}},on:(name:string,fn:(value:unknown)=>void)=>{if(!events.has(name))events.set(name,new Set());events.get(name)!.add(fn);},off:(name:string,fn:(v:unknown)=>void)=>{events.get(name)?.delete(fn);},book:{ready:Promise.resolve(),loaded:{metadata:Promise.resolve({language:'en',layout:'reflowable'})},locations:{generate:async()=>{},percentageFromCfi:()=>.3},section:()=>({href:'ch1.xhtml',index:0})},themes:{register:()=>{},select:()=>{}},annotations:{remove:()=>{},underline:()=>{}},manager:{settings:{offset:0},layout:{delta:1200},container:doc.defaultView!.frameElement!.parentElement!,scrollTop:0,scrollLeft:0,check:async()=>{},update:async()=>{},scrollBy:()=>{}},views:()=>({all:()=>[view]}),getContents:()=>[content],reportLocation:()=>{emit('relocated',{start:{cfi:anchor,percentage:.3},end:{cfi:end}});},display:async()=>{if(fixture.hold)await new Promise(()=>{});for(const fn of hooks)fn(content);emit('rendered',view);emit('displayed',view);rendition.reportLocation();},next:vi.fn(),prev:vi.fn(),emit,hooksCount:()=>hooks.size,listenersCount:()=>[...events.values()].reduce((n,set)=>n+set.size,0),changeSize:()=>size++};
  return rendition;
@@ -37,19 +38,20 @@ beforeEach(()=>{
 });
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 const mount=()=>render(createElement(ReaderLayout,{document:{id:'book',title:'Fixture',fileType:'EPUB',language:'en'},currentUser:{id:'user',email:'fixture@example.test'}}));
-it('rebuilds three independent flow instances, cleans old hooks and saves only confirmed progress during restore',async()=>{
+it('rebuilds three independent flow instances and pauses progress writes until each restore is verified',async()=>{
  const view=mount();await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')==='ready'?'ready':view.container.querySelector('[role=alert]')?.textContent).toBe('ready'));
  const select=screen.getByLabelText('阅读方式');
  fixture.hold=true;fireEvent.change(select,{target:{value:'vertical'}});
  await waitFor(()=>expect(fixture.instances).toHaveLength(2));
  expect(fixture.instances[0].hooksCount()).toBe(0);expect(fixture.instances[0].listenersCount()).toBe(0);
  expect(view.container.querySelector('iframe')?.getAttribute('data-fixture-flow')).toBe('scrolled-continuous');
- fireEvent(window,new Event('pagehide'));await waitFor(()=>expect(fixture.writes).toContainEqual({location:anchor,percentage:30}));
+ fireEvent(window,new Event('pagehide'));expect(fixture.writes).toEqual([]);
  act(()=>fixture.instances[0].emit('relocated',{start:{cfi:'epubcfi(/6/2[ch1]!/4/2/1:0)',percentage:0},end:{cfi:end}}));
- expect(fixture.writes.every(write=>write.location===anchor)).toBe(true);
+ expect(fixture.writes).toEqual([]);
  fixture.hold=false;fireEvent.change(select,{target:{value:'paginated'}});
  await waitFor(()=>expect(fixture.instances).toHaveLength(3));await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')==='ready'?'ready':view.container.querySelector('[role=alert]')?.textContent).toBe('ready'));
  expect(fixture.instances[1].hooksCount()).toBe(0);expect(fixture.instances[2].hooksCount()).toBe(1);
+ fireEvent(window,new Event('pagehide'));await waitFor(()=>expect(fixture.writes).toContainEqual({location:anchor,percentage:30}));
 });
 it('leaves vertical wheel native and keeps paginated wheel page turns',async()=>{
  const view=mount();await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')==='ready'?'ready':view.container.querySelector('[role=alert]')?.textContent).toBe('ready'));
@@ -63,9 +65,13 @@ it('offers an explicit restore retry without overwriting the saved anchor on dis
  fixture.hold=true;fireEvent.change(screen.getByLabelText('阅读方式'),{target:{value:'vertical'}});await waitFor(()=>expect(fixture.instances).toHaveLength(2));
  act(()=>fixture.instances[1].emit('displayerror',new Error('broken display')));
  await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')).toBe('error'));
- fireEvent(window,new Event('pagehide'));await waitFor(()=>expect(fixture.writes).toContainEqual({location:anchor,percentage:30}));
+ expect(screen.getByRole('alert').textContent).toBe('阅读位置暂未恢复');
+ expect(screen.queryByText(/阅读同步失败|稍后将自动重试/)).toBeNull();
+ fireEvent(window,new Event('pagehide'));expect(fixture.writes).toEqual([]);
  fixture.hold=false;fireEvent.click(screen.getByRole('button',{name:'重试阅读定位'}));
  await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')).toBe('ready'));
+ expect(fixture.instances).toHaveLength(3);
+ fireEvent(window,new Event('pagehide'));await waitFor(()=>expect(fixture.writes).toContainEqual({location:anchor,percentage:30}));
 });
 
 it('keeps the shared AI budget usable after React Strict Mode effect replay',async()=>{

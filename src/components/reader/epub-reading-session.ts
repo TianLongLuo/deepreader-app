@@ -7,9 +7,20 @@ import type {createReadingRestoreController,RestoreReason} from './reading-resto
 import type {ReadingProgressSnapshot} from './progress-sync';
 export type SessionContents={document:Document;window:Window;cfiFromRange:(range:Range)=>string;cfiFromNode:(node:Node)=>string;addStylesheetCss:(css:string,key:string)=>void};
 export type SessionRuntime={port:EpubReflowPort;ready():Promise<unknown>;on(name:string,fn:(value:unknown)=>void):void;off(name:string,fn:(value:unknown)=>void):void;
- content:{register(fn:(contents:SessionContents)=>void|Promise<void>):void;deregister(fn:(contents:SessionContents)=>void|Promise<void>):void};percentage(cfi:string):number;anchorForTarget?:(target:string)=>string|null};
+ content:{register(fn:(contents:SessionContents)=>void|Promise<void>):void;deregister(fn:(contents:SessionContents)=>void|Promise<void>):void};percentage(cfi:string):number;anchorForTarget?:(target:string)=>string|null;
+ displayTargetForAnchor?:(cfi:string)=>string;isAnchorValid?:(cfi:string)=>boolean|null;isAnchorVisible?:(cfi:string)=>boolean};
+export class InvalidEpubAnchorError extends Error {
+ constructor(message='EPUB source anchor is no longer valid'){super(message);this.name='InvalidEpubAnchorError';}
+}
+type EpubRestoreStage='engine-ready'|'display'|'source-anchor'|'viewport-proof';
+export class EpubRestoreTimeoutError extends Error {
+ constructor(readonly stage:EpubRestoreStage){super('EPUB restore timed out');this.name='EpubRestoreTimeoutError';}
+}
+const containsAnchor=(range:{start:string;end:string},anchor:string)=>{
+ try{const cfi=new EpubCFI();return cfi.compare(range.start,anchor)<=0&&cfi.compare(anchor,range.end)<=0;}catch{return false;}
+};
 /** Only source-safe transactions may confirm progress; every owned event is detached on rebuild. */
-export function createEpubReadingSession(input:{runtime:SessionRuntime;restore:ReturnType<typeof createReadingRestoreController>;onPhase:()=>void;onProgress:(snapshot:ReadingProgressSnapshot)=>void;onContents:(contents:SessionContents)=>()=>void;onScroll:()=>void}){
+export function createEpubReadingSession(input:{runtime:SessionRuntime;restore:ReturnType<typeof createReadingRestoreController>;onPhase:()=>void;onProgress:(snapshot:ReadingProgressSnapshot,restored?:true)=>void;onContents:(contents:SessionContents)=>()=>void;onScroll:()=>void}){
  const {runtime,restore}=input,scope=createCanonicalCfiScope(EpubCFI),cleanup:Array<()=>void>=[],contents=new Map<Document,{contents:SessionContents;off:()=>void}>(),projections=new Map<Document,{projection:TextProjection;off:()=>void}>();
  let disposed=false,transaction:AbortController|null=null,gen=restore.generation(),rendered=false,lastRange:{start:string;end:string}|null=null,locationVersion=0,projectionEnabled=false,scroller:HTMLElement|undefined;
  let rebinding=0;const lifetime=new AbortController();
@@ -49,10 +60,14 @@ export function createEpubReadingSession(input:{runtime:SessionRuntime;restore:R
  listen('relocated',value=>{
   if(!active())return;const event=value as {start?:{cfi?:string;percentage?:number};end?:{cfi?:string}};
   if(!event.start?.cfi||!event.end?.cfi)return;
+  const duplicate=lastRange?.start===event.start.cfi&&lastRange.end===event.end.cfi;
   lastRange={start:event.start.cfi,end:event.end.cfi};locationVersion++;
-  restore.relocated(gen,lastRange,(range,anchor)=>{try{const cfi=new EpubCFI();return cfi.compare(range.start,anchor)<=0&&cfi.compare(anchor,range.end)<=0;}catch{return false;}});
-  const percentage=runtime.percentage(event.start.cfi),snapshot={location:event.start.cfi,percentage:Number.isFinite(percentage)?Math.max(0,Math.min(100,percentage)):Math.max(0,Math.min(100,(event.start.percentage??0)*100))};
-  if(rebinding===0&&restore.confirmProgress(gen,snapshot))input.onProgress(snapshot);
+  // Reports during display/reflow (including the report proving restoration) are
+  // viewport observations, not a new user progress point.
+  if(!transaction&&!duplicate&&rebinding===0){
+   const percentage=runtime.percentage(event.start.cfi),snapshot={location:event.start.cfi,percentage:Number.isFinite(percentage)?Math.max(0,Math.min(100,percentage)):Math.max(0,Math.min(100,(event.start.percentage??0)*100))};
+   if(restore.confirmProgress(gen,snapshot))input.onProgress(snapshot);
+  }
   const geometry=runtime.port.geometry();if(geometry)runtime.port.manager.settings.offset=geometry.buffer;
   input.onPhase();
  });
@@ -60,8 +75,12 @@ export function createEpubReadingSession(input:{runtime:SessionRuntime;restore:R
   if(signal.aborted){reject(signal.reason);return;}const cancel=()=>reject(signal.reason);signal.addEventListener('abort',cancel,{once:true});
   Promise.resolve(operation).then(resolve,reject).finally(()=>signal.removeEventListener('abort',cancel));
  });}
- async function bounded<T>(signal:AbortSignal,run:()=>Promise<T>):Promise<T>{const owner=transaction;const timer=setTimeout(()=>owner?.abort(new Error('EPUB restore timed out')),5000);try{return await wait(run(),signal);}finally{clearTimeout(timer);}}
- async function until(test:()=>boolean,signal:AbortSignal){await bounded(signal,async()=>{while(!test()){await wait(runtime.port.nextFrame(),signal);}});}
+ async function bounded<T>(owner:AbortController,stage:EpubRestoreStage,run:()=>Promise<T>):Promise<T>{
+  owner.signal.throwIfAborted();const timer=setTimeout(()=>owner.abort(new EpubRestoreTimeoutError(stage)),5000);
+  try{return await wait(run(),owner.signal);}finally{clearTimeout(timer);}
+ }
+ async function until(test:()=>boolean,signal:AbortSignal){while(!test()){await wait(runtime.port.nextFrame(),signal);}}
+ async function requestLocation(signal:AbortSignal){await wait(runtime.port.reportLocation(),signal);}
  return {
   port:runtime.port,
   phase:()=>rebinding>0?'restoring':restore.phase(),
@@ -76,24 +95,57 @@ export function createEpubReadingSession(input:{runtime:SessionRuntime;restore:R
    if(!active())return;transaction?.abort();const current=new AbortController();transaction=current;
    gen=restore.begin(snapshot,reason);input.onPhase();const signal=current.signal;
    try{
-    await wait(runtime.ready(),signal);
-    const version=locationVersion;
-    await bounded(signal,()=>Promise.resolve(runtime.port.display(snapshot.location)));
-    if(!snapshot.location.startsWith('epubcfi(')){
+    await bounded(current,'engine-ready',()=>runtime.ready());
+    const version=locationVersion,isCfi=snapshot.location.startsWith('epubcfi(');
+    // Load the chapter without resolving the saved node/offset inside epub.js.
+    // An out-of-date offset can throw inside its native display queue.
+    const target=isCfi&&runtime.displayTargetForAnchor?runtime.displayTargetForAnchor(snapshot.location):snapshot.location;
+    await bounded(current,'display',()=>runtime.port.display(target));
+    if(!isCfi){
      const requested=runtime.anchorForTarget?.(snapshot.location);
      if(runtime.anchorForTarget&&!requested)throw new Error('Requested EPUB source anchor is not loaded');
-     if(!runtime.anchorForTarget&&locationVersion===version){runtime.port.reportLocation();await until(()=>locationVersion>version,signal);}
+     if(!runtime.anchorForTarget&&locationVersion===version){
+      await bounded(current,'source-anchor',async()=>{await requestLocation(signal);await until(()=>locationVersion>version,signal);});
+     }
      const anchor=requested??lastRange?.start;
      if(!anchor)throw new Error('EPUB did not report a source anchor');
-     snapshot={location:anchor,percentage:runtime.percentage(anchor)};
+     const percentage=runtime.percentage(anchor);
+     snapshot={location:anchor,percentage:Number.isFinite(percentage)?Math.max(0,Math.min(100,percentage)):snapshot.percentage};
      gen=restore.begin(snapshot,reason);
+    }
+    const validate=runtime.isAnchorValid;
+    if(validate){
+     let valid=validate(snapshot.location);
+     if(valid===null)await bounded(current,'source-anchor',()=>until(()=>(valid=validate(snapshot.location))!==null,signal));
+     if(!valid)throw new InvalidEpubAnchorError();
     }
     restore.mark(gen,'displayed');
     await wait(rebind?.(signal),signal);restore.mark(gen,'projection-rebound');
     await reflowAtCanonicalAnchor(runtime.port,snapshot.location,signal);prune();
     signal.throwIfAborted();restore.mark(gen,'geometry-stable');if(rendered)restore.mark(gen,'rendered');
-    runtime.port.reportLocation();await until(()=>restore.phase()==='ready',signal);input.onPhase();
-   }catch(error){if(active()&&transaction===current&&!signal.aborted){restore.fail(gen,error);input.onPhase();throw error;}if(active()&&transaction===current&&signal.reason instanceof Error&&signal.reason.name!=='AbortError'){restore.fail(gen,signal.reason);input.onPhase();throw signal.reason;}}
+    // Only the settled viewport can prove containment. Text mapping cannot
+    // describe an image-only page or every visible caret/boundary.
+    if(runtime.isAnchorVisible?.(snapshot.location))restore.proveAnchorVisible(gen,snapshot.location);
+    if(restore.phase()!=='ready'){
+     const settledVersion=locationVersion;
+     await bounded(current,'viewport-proof',async()=>{
+      await requestLocation(signal);
+      await until(()=>{
+       if(restore.phase()==='error')throw new Error('EPUB failed to finish rendering');
+       if(locationVersion>settledVersion&&lastRange)restore.relocated(gen,lastRange,containsAnchor);
+       return restore.phase()==='ready';
+      },signal);
+     });
+    }
+    signal.throwIfAborted();
+    const confirmed=restore.lastConfirmed();
+    if(confirmed)input.onProgress(confirmed,true);input.onPhase();
+   }catch(error){
+    if(active()&&transaction===current){
+     const failure=signal.aborted?signal.reason:error;
+     if(!signal.aborted||failure?.name!=='AbortError'){restore.fail(gen,failure);input.onPhase();throw failure;}
+    }
+   }finally{if(transaction===current)transaction=null;}
   },
   dispose(){if(disposed)return;disposed=true;lifetime.abort();transaction?.abort();for(const off of cleanup.splice(0))off();for(const entry of contents.values())entry.off();contents.clear();for(const entry of projections.values())entry.off();projections.clear();scope.dispose();runtime.port.dispose?.();},
  };
