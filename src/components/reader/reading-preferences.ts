@@ -5,8 +5,8 @@ export type BookFont='serif'|'system';
 export type BookPageWidth='narrow'|'comfortable'|'wide';
 export type BookPageTurn='curl'|'fade'|'none';
 export type BookAppearance={bookFont:BookFont;pageWidth:BookPageWidth;spread:ReadingSpread;pageTurn:BookPageTurn};
-export type ReadingPreferences=BookAppearance & {flow:ReadingFlow;semanticFlip:boolean;autoPronounce:boolean;targets:Record<'en'|'es','en'|'zh'|'es'>};
-const defaults:ReadingPreferences={bookFont:'serif',pageWidth:'comfortable',spread:'auto',pageTurn:'curl',flow:'paginated',semanticFlip:false,autoPronounce:false,targets:{en:'en',es:'en'}};
+export type ReadingPreferences=BookAppearance & {flow:ReadingFlow;paragraphAnalysis:boolean;semanticFlip:boolean;autoPronounce:boolean;targets:Record<'en'|'es','en'|'zh'|'es'>};
+const defaults:ReadingPreferences={bookFont:'serif',pageWidth:'comfortable',spread:'auto',pageTurn:'curl',flow:'paginated',paragraphAnalysis:false,semanticFlip:false,autoPronounce:false,targets:{en:'en',es:'en'}};
 const fresh=():ReadingPreferences=>({...defaults,targets:{...defaults.targets}}),key=(userId:string)=>'deepreader-reading:'+userId;
 const memory=new Map<string,ReadingPreferences>();
 function decode(raw:string|null):ReadingPreferences{
@@ -14,7 +14,7 @@ function decode(raw:string|null):ReadingPreferences{
   const value=JSON.parse(raw??'null'),p=value?.preferences;
   if(value?.version!==1||!['paginated','vertical'].includes(p?.flow)||typeof p?.semanticFlip!=='boolean'||!['en','zh','es'].includes(p?.targets?.en)||!['en','zh','es'].includes(p?.targets?.es))return fresh();
   // Prior v1 accounts read in sans serif. Upgrade individual missing fields without switching their type or disturbing learning preferences.
-  return {flow:p.flow,semanticFlip:p.semanticFlip,autoPronounce:p.autoPronounce===true,targets:{en:p.targets.en,es:p.targets.es},
+  return {flow:p.flow,paragraphAnalysis:p.paragraphAnalysis===true,semanticFlip:p.semanticFlip,autoPronounce:p.autoPronounce===true,targets:{en:p.targets.en,es:p.targets.es},
    bookFont:p.bookFont==='serif'?'serif':'system',pageWidth:p.pageWidth==='narrow'||p.pageWidth==='wide'?p.pageWidth:'comfortable',
    spread:p.spread==='single'||p.spread==='double'?p.spread:'auto',pageTurn:p.pageTurn==='none'||p.pageTurn==='fade'?p.pageTurn:'curl'};
  } catch{return fresh();}
@@ -35,6 +35,7 @@ export function useReadingPreferences(userId:string){
  const preferences=useSyncExternalStore(subscribe,snapshot,()=>defaults);
  const update=useCallback((change:(p:ReadingPreferences)=>ReadingPreferences)=>{const entry=entryFor(userId),value=change(entry.value);try{writeReadingPreferences(userId,value,window.localStorage);}catch{memory.set(userId,value);}publish(entry,value);},[userId]);
  return {preferences,
+  setParagraphAnalysis:useCallback((paragraphAnalysis:boolean)=>update(p=>({...p,paragraphAnalysis})),[update]),
   setBookFont:useCallback((bookFont:BookFont)=>update(p=>({...p,bookFont})),[update]),
   setPageWidth:useCallback((pageWidth:BookPageWidth)=>update(p=>({...p,pageWidth})),[update]),
   setSpread:useCallback((spread:ReadingSpread)=>update(p=>({...p,spread})),[update]),

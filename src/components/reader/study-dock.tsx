@@ -47,7 +47,8 @@ export default function StudyDock({children,panel,open,side,title,onClose,anchor
   return()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',end);window.removeEventListener('pointercancel',end);};
  },[gesture,anchor,frame,setExplanationPanelSize]);
  const start=(e:ReactPointerEvent<HTMLElement>,kind:Gesture['kind'])=>{if(e.button!==0)return;if(kind==='move'&&(e.target as HTMLElement).closest('button,select,label'))return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);setGesture({kind,pointerId:e.pointerId,x:e.clientX,y:e.clientY,start:rect});};
- return <div ref={root} data-study-layout className="relative min-h-0 min-w-0 flex-1 overflow-hidden" onScrollCapture={e=>{if(open&&!pinned&&(e.target as HTMLElement).closest('[data-reading-body]'))onClose();}}>
+ // Keep the study pane and its drag shield above the page, but below the independent reader chrome.
+ return <div ref={root} data-study-layout style={{isolation:'isolate'}} className="relative min-h-0 min-w-0 flex-1 overflow-hidden" onScrollCapture={e=>{if(open&&!pinned&&(e.target as HTMLElement).closest('[data-reading-body]'))onClose();}}>
   {/* The reader always occupies this same box, whether or not the overlay is open. */}
   <div data-reading-body className="absolute inset-0 min-h-0 min-w-0 overflow-hidden">{children}</div>
   {open&&frame.width>0&&<section ref={panelRef} data-study-panel role="region" aria-label={title} className="absolute z-40 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground native-panel" style={{left:rect.left,top:rect.top,width:rect.width,height:rect.height}}>

@@ -24,6 +24,8 @@ export async function runReaderModesQA(page){
  let readyCalls=0;const ready=async()=>{const checkpoint=++readyCalls;try{await page.waitForFunction(()=>document.querySelector('[data-reading-phase]')?.dataset.readingPhase==='ready',{},{timeout:10000});}catch{throw new Error('Reading checkpoint '+checkpoint+' failed: '+JSON.stringify(await page.evaluate(()=>({range:qa.locationRange(),saved:qa.savedProgress(),frames:Array.from(document.querySelectorAll('iframe')).map(f=>({chapter:f.contentDocument?.body?.dataset.chapter,rect:f.getBoundingClientRect().toJSON()})),alerts:Array.from(document.querySelectorAll('[role=alert]')).map(e=>e.textContent)}))));}};
  const tools=(section='appearance')=>prepareReaderChrome(page,section);
  await page.request.post(base+'/__qa_reset');await page.goto(base+'/?lang=en');await page.evaluate(()=>localStorage.clear());await page.reload();await ready();await tools();
+ // Test precedence with a real stored opt-in; a fresh profile no longer analyses paragraphs.
+ await page.getByRole('checkbox',{name:'整段分析',exact:true}).check();
  await page.getByRole('checkbox',{name:'语义翻牌',exact:true}).check();
  let identity=await page.evaluate(()=>qa.cfiIdentity());assert(identity.rendition&&identity.contents,'Wrong actual CFI constructor');
  let calls=await page.evaluate(()=>qa.probeCanonicalCalls());assert(calls.mapping>=2&&calls.selection===1,'Actual Mapping/Contents bypassed the scoped adapter');
@@ -60,7 +62,7 @@ export async function runReaderModesQA(page){
   }
  }
  // PDF uses one projection per original prose button, not analysis-control wrappers.
- await page.goto(base+'/?kind=pdf&lang=en');await page.evaluate(()=>localStorage.clear());await page.reload();await ready();await tools();await page.getByRole('checkbox',{name:'语义翻牌',exact:true}).check();
+ await page.goto(base+'/?kind=pdf&lang=en');await page.evaluate(()=>localStorage.clear());await page.reload();await ready();await tools();await page.getByRole('checkbox',{name:'整段分析',exact:true}).check();await page.getByRole('checkbox',{name:'语义翻牌',exact:true}).check();
  await prepareReaderChrome(page,'closed'); const button=page.locator('[data-pdf-selection-key]').first(),original=await button.textContent();
  const point=await button.evaluate(el=>{const n=el.querySelector('span').firstChild,r=document.createRange();r.setStart(n,0);r.setEnd(n,9);const rect=r.getBoundingClientRect();return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};});await page.mouse.click(point.x,point.y);await page.waitForSelector('[data-semantic-replacement]',{state:'attached'});assert(await button.textContent()===original,'PDF source reflowed');
  await button.press('Escape');await page.waitForSelector('[data-semantic-replacement]',{state:'detached'});

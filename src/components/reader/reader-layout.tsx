@@ -38,6 +38,8 @@ import {readingFlowOptions,anchorScrollDelta,readingWindowGeometry,moveReadingSc
 import {installContinuousScrollSync} from './reading-flow';
 import {useReadingPreferences} from './reading-preferences';
 import {useLookupPronunciation} from './use-lookup-pronunciation';
+import {observePdfPassages} from './pdf-quote-selection';
+import {EPUB_PARAGRAPH_INTERACTION_CSS,registerParagraphAnalysis,syncParagraphAnalysis,paragraphAnalysisEnabled} from './paragraph-interaction';
 import {ReadingModeControls} from './reading-mode-controls';
 import {useReadingAIEpoch} from '@/lib/reading-ai-epoch';
 import {createReaderAIClientBudget} from './reader-ai-budget';
@@ -248,37 +250,6 @@ const PANEL_DEFAULT_FRAME: PanelFrame = {
 };
 const INTERACTIVE_PARAGRAPH_SELECTOR =
   'p, li, blockquote, dd, figcaption';
-
-const INTERACTIVE_PARAGRAPH_CSS = `
-  [data-reader-interactive='true'] {
-    cursor: pointer !important;
-    border-radius: 14px;
-    transition:
-      background-color 160ms ease,
-      box-shadow 160ms ease,
-      transform 160ms ease;
-  }
-
-  html:not([data-reader-semantic-flip='true']) [data-reader-interactive='true'][data-reader-hovered='true'] {
-    background: rgba(0, 122, 255, 0.10) !important;
-    box-shadow: inset 0 0 0 1px rgba(0, 122, 255, 0.22);
-  }
-
-  html:not([data-reader-semantic-flip='true']) [data-reader-interactive='true'][data-reader-active='true'] {
-    background: rgba(0, 122, 255, 0.16) !important;
-    box-shadow:
-      inset 0 0 0 1px rgba(0, 122, 255, 0.32),
-      0 8px 24px rgba(0, 52, 110, 0.08);
-  }
-
-  html[data-reader-semantic-flip='true'] [data-reader-interactive='true'] {
-    outline: none !important;
-  }
-
-  .reader-sentence-dim {
-    color: rgba(154, 52, 18, 0.42) !important;
-  }
-`;
 
 const globalEpubCssOverrides = {
   '*': {
@@ -1205,6 +1176,8 @@ export default function ReaderLayout({
   const meaningGroups=useMeaningGroupReading({root:containerRef,documentId:document.id,userId:currentUser.id,language:sourceLanguage,enabled:meaningGroupReading&&(document.fileType==='EPUB'||pdfViewMode==='text'),ready:readingReady,flow:document.fileType==='PDF'?'vertical':fixedLayout?'paginated':flow,aiEpoch,budget:aiBudget,geometry:meaningGeometry,subscribeGeometry,theme,lowSaturation:meaningGroupLowSaturation,locationFor:meaningLocationFor});
   const effectiveFlip=readingPreferences.preferences.semanticFlip&&((document.fileType==='EPUB'&&!fixedLayout)||(document.fileType==='PDF'&&pdfViewMode==='text'));
   useEffect(()=>{if(!toolsOpen||showDetailed||effectiveFlip)stopLookup();},[toolsOpen,showDetailed,effectiveFlip,stopLookup]);
+  const paragraphAnalysisActive=readingPreferences.preferences.paragraphAnalysis&&!effectiveFlip&&(document.fileType==='EPUB'||pdfViewMode==='text');
+  const analysisRef=useRef(paragraphAnalysisActive);analysisRef.current=paragraphAnalysisActive;
   const flipModeRef=useRef(effectiveFlip);flipModeRef.current=effectiveFlip;
   const readyRef=useRef(readingReady);readyRef.current=readingReady;
   const bookSurfaceRef=useRef<HTMLDivElement>(null);
@@ -1368,17 +1341,25 @@ export default function ReaderLayout({
   useEffect(()=>{
     for(const doc of [...(sessionRef.current?.contents().map(c=>c.document)??[]),globalThis.document]){
       doc.documentElement.dataset.readerSemanticFlip=String(effectiveFlip);doc.dispatchEvent(new Event('reader-mode-change'));
-      doc.querySelectorAll<HTMLElement>('[data-reader-interactive]').forEach(el=>{el.title=effectiveFlip?'':'点击单词查词；点击段落边缘或按 Enter 分析整段';if(effectiveFlip){if(doc.activeElement===el)el.blur();el.removeAttribute('tabindex');setParagraphState(el,{hovered:false,active:false});}else el.tabIndex=0;});
     }
     if(effectiveFlip){clearUnderlineAnnotations();closeExplanationPanel();setToolsOpen(false);setShowDetailed(false);setUtilityOpen(false);setToolSelection(null);useReaderStore.getState().setStudyPinned(false);sessionRef.current?.setProjectionEnabled(true);ensurePdfProjections();notifyGeometry();}
     else {sessionRef.current?.setProjectionEnabled(false);for(const entry of pdfProjections.current.values()){entry.off();entry.projection.dispose();}pdfProjections.current.clear();boundFlips.current=new WeakMap();notifyGeometry();}
   },[effectiveFlip,pdfTextState.status]);
+  useEffect(()=>{
+    for(const c of epubContentsRef.current)syncParagraphAnalysis(c.document,paragraphAnalysisActive);
+  },[paragraphAnalysisActive]);
+  useEffect(()=>{
+    if(!paragraphAnalysisActive && showDetailed){
+      closeExplanationPanel();setShowDetailed(false);setToolsOpen(false);
+      setToolSelection(previous=>previous?.kind==='paragraph'?null:previous);
+    }
+  },[paragraphAnalysisActive,showDetailed,closeExplanationPanel]);
   useEffect(()=>{if(document.fileType!=='PDF')return;return installFlipEvents(globalThis.document);},[document.fileType]);
   useEffect(()=>()=>{for(const entry of pdfProjections.current.values()){entry.off();entry.projection.dispose();}pdfProjections.current.clear();},[]);
 
   const handleParagraphClick = useCallback(
     (element: HTMLElement, contents: EpubContents) => {
-      if(flipModeRef.current)return;
+      if(!analysisRef.current)return;
       clearUnderlineAnnotations();
 
       const mapping = buildNormalizedTextMap(element);
@@ -1445,7 +1426,7 @@ export default function ReaderLayout({
 
   const openPdfParagraph = useCallback(
     (paragraph: PdfTextParagraph, element: HTMLElement) => {
-      if(flipModeRef.current)return;
+      if(!analysisRef.current)return;
       const text = (paragraph.analysisText || paragraph.text)
         .replace(/\s+/g, ' ')
         .trim();
@@ -1497,16 +1478,33 @@ export default function ReaderLayout({
     setToolsOpen(true);
   }, [closeExplanationPanel,pronounceLookup]);
 
+  const pdfTextScrollRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const root=pdfTextScrollRef.current;
+    if(!root||document.fileType!=='PDF'||pdfViewMode!=='text'||paragraphAnalysisActive||effectiveFlip)return;
+    return observePdfPassages(root,quote=>{
+      if(analysisRef.current||flipModeRef.current)return;
+      setShowDetailed(false);setToolsOpen(false);
+      setToolSelection(current=>!current?.kind && current?.text===quote.text && current.location===quote.location ? current : quote);
+    });
+  },[document.fileType,document.id,pdfViewMode,paragraphAnalysisActive,effectiveFlip]);
+
   const handlePdfParagraphClick = useCallback(
     (
       paragraph: PdfTextParagraph,
-      event: ReactMouseEvent<HTMLButtonElement>
+      event: ReactMouseEvent<HTMLElement>
     ) => {
       if(flipModeRef.current){event.preventDefault();flipClick(event.currentTarget.ownerDocument,event.clientX,event.clientY,event.currentTarget);return;}
-      const selection=window.getSelection();
-      const selected=selection?.rangeCount?readOriginalSelection(selection.getRangeAt(0)).trim():'';
+      const selection=event.currentTarget.ownerDocument.getSelection();
+      const range=selection?.rangeCount&&!selection.isCollapsed?selection.getRangeAt(0):null;
+      if(range && !event.currentTarget.contains(range.commonAncestorContainer) && pdfTextScrollRef.current?.contains(range.commonAncestorContainer))return;
+      const selected=range&&event.currentTarget.contains(range.commonAncestorContainer)?readOriginalSelection(range).trim():'';
+      if (selected && /\s/.test(selected)) {
+        if(analysisRef.current)openPdfParagraph(paragraph,event.currentTarget);
+        // With analysis off the text scroller owns quotes, not a trailing click.
+        return;
+      }
       const word = wordAtPoint(event.currentTarget.ownerDocument,event.clientX,event.clientY,event.currentTarget);
-      if (selected && /\s/.test(selected)) {openPdfParagraph(paragraph,event.currentTarget);return;}
       if (selected || word) {
         const index=pdfTextState.paragraphs.indexOf(paragraph);
         openWord(selected || word!.word,getPdfSelectionKey(document.id,paragraph.id),paragraph.text,event.clientX,pdfTextState.paragraphs[index-1]?.text,pdfTextState.paragraphs[index+1]?.text,viewportAnchor(event.currentTarget.getBoundingClientRect()),createAnchorHandle(event.currentTarget,word?.range,undefined,word?wordLookupBounds('PDF',flowRef.current):'paragraph'));
@@ -1533,11 +1531,11 @@ export default function ReaderLayout({
     }
 
     const readingTop = (container.querySelector('[data-pdf-text-scroll]') ?? container).getBoundingClientRect().top;
-    const paragraphButtons = Array.from(
-      container.querySelectorAll<HTMLButtonElement>('[data-pdf-selection-key]')
+    const paragraphElements = Array.from(
+      container.querySelectorAll<HTMLElement>('[data-pdf-selection-key]')
     );
-    const bestMatch = paragraphButtons.reduce<{
-      element: HTMLButtonElement;
+    const bestMatch = paragraphElements.reduce<{
+      element: HTMLElement;
       distance: number;
     } | null>((best, element) => {
       const rect = element.getBoundingClientRect();
@@ -1574,10 +1572,8 @@ export default function ReaderLayout({
 
   const installInteractiveParagraphs = useCallback((contents: EpubContents,own:(off:()=>void)=>void=()=>{}) => {
     contents.document.documentElement.dataset.readerSemanticFlip=String(flipModeRef.current);
-    contents.addStylesheetCss(
-      INTERACTIVE_PARAGRAPH_CSS + ' ::highlight(reader-hover-word) {background-color:#c7dfff;color:#12243b;} [data-reader-interactive] {position:relative;} [data-reader-interactive]::before {content: "≡"; position:absolute;right:100%;top:0; padding:0 4px;font-size:12px;opacity:0;cursor:pointer;} html:not([data-reader-semantic-flip=true]) [data-reader-interactive]:hover::before,html:not([data-reader-semantic-flip=true]) [data-reader-interactive]:focus::before {opacity:.6;}',
-      'reader-paragraph-interaction'
-    );
+    syncParagraphAnalysis(contents.document,analysisRef.current);
+    contents.addStylesheetCss(EPUB_PARAGRAPH_INTERACTION_CSS,'reader-paragraph-interaction');
 
     const dismiss=(event:MouseEvent)=>{if(!(event.target as Element).closest('[data-reader-interactive]')&&!useReaderStore.getState().studyPinned){setToolsOpen(false);setShowDetailed(false);closeExplanationPanel();}};
     const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){setToolsOpen(false);setShowDetailed(false);closeExplanationPanel();}};
@@ -1599,14 +1595,13 @@ export default function ReaderLayout({
 
       const listen=<K extends keyof HTMLElementEventMap>(name:K,fn:(event:HTMLElementEventMap[K])=>void)=>{element.addEventListener(name,fn);own(()=>element.removeEventListener(name,fn));};
       own(()=>{delete element.dataset.readerInteractive;});
-      if(!flipModeRef.current)element.tabIndex=0;else element.removeAttribute('tabindex');
-      element.title = flipModeRef.current?'':'点击单词查词；点击段落边缘或按 Enter 分析整段';
-      listen('keydown',event=>{if(flipModeRef.current)return;if(event.key==='Enter'&&event.target===element){event.preventDefault();handleParagraphClick(element,contents);}});
+      own(registerParagraphAnalysis(element));
+      listen('keydown',event=>{if(!paragraphAnalysisEnabled(contents.document))return;if(event.key==='Enter'&&event.target===element){event.preventDefault();handleParagraphClick(element,contents);}});
       element.dataset.readerInteractive = 'true';
       setParagraphState(element, { hovered: false, active: false });
 
       listen('mouseenter', () => {
-        if(flipModeRef.current){setParagraphState(element,{hovered:false,active:false});return;}
+        if(!paragraphAnalysisEnabled(contents.document))return;
         if (activeElementRef.current === element) {
           setParagraphState(element, { hovered: false, active: true });
           return;
@@ -1618,7 +1613,7 @@ export default function ReaderLayout({
       listen('mousemove', (event) => {const hit=wordAtPoint(contents.document,event.clientX,event.clientY,element);highlightWord(contents.document,hit?.range);});
       listen('mouseleave', () => {
         highlightWord(contents.document);
-        if(flipModeRef.current){setParagraphState(element,{hovered:false,active:false});return;}
+        if(!paragraphAnalysisEnabled(contents.document))return;
         if (activeElementRef.current === element) {
           setParagraphState(element, { hovered: false, active: true });
           return;
@@ -1635,7 +1630,7 @@ export default function ReaderLayout({
 
         if (event.defaultPrevented||event.shiftKey||event.ctrlKey||event.altKey||event.metaKey||contents.document.documentElement.dataset.readerSelectionConsumed === 'true'||!canFlipPointer(contents.document))return;
         const hit=wordAtPoint(contents.document,event.clientX,event.clientY,element);
-        if(!hit&&(flipModeRef.current||!paragraphHandleHit(element.getClientRects(),event.clientX,event.clientY))){markBookWhitespace(event);return;}
+        if(!hit&&(!paragraphAnalysisEnabled(contents.document)||!paragraphHandleHit(element.getClientRects(),event.clientX,event.clientY))){markBookWhitespace(event);return;}
         event.preventDefault();
         event.stopPropagation();
         requestReaderChrome('hide');
@@ -1658,7 +1653,7 @@ export default function ReaderLayout({
       focusedSentenceIndex: number | null = null,
       focusedTarget: ActiveFocusTarget | null = null
     ) => {
-      if (flipModeRef.current || !explanation) {
+      if (!analysisRef.current || !explanation) {
         return;
       }
 
@@ -1754,8 +1749,7 @@ export default function ReaderLayout({
 
   const handleExplanationReady = useCallback(
     (selectionKey: string, explanation: ParagraphExplanationOutput | null) => {
-      if(flipModeRef.current)return;
-      if (flipModeRef.current || !explanation) {
+      if (!analysisRef.current || !explanation) {
         return;
       }
 
@@ -1781,7 +1775,7 @@ export default function ReaderLayout({
 
   const handleActiveSentenceChange = useCallback(
     (selectionKey: string, index: number | null) => {
-      if(flipModeRef.current)return;
+      if(!analysisRef.current)return;
       if (selectedParagraph?.key !== selectionKey) {
         return;
       }
@@ -1806,7 +1800,7 @@ export default function ReaderLayout({
 
   const handleFocusTargetChange = useCallback(
     (selectionKey: string, target: ActiveFocusTarget | null) => {
-      if(flipModeRef.current)return;
+      if(!analysisRef.current)return;
       if (selectedParagraph?.key !== selectionKey) {
         return;
       }
@@ -2103,7 +2097,14 @@ export default function ReaderLayout({
           const selected=contents.window.getSelection();const text=selected?.rangeCount?readOriginalSelection(selected.getRangeAt(0)).trim():'';if(!text||!selected?.rangeCount||restore.phase()!=='ready')return;
           contents.document.documentElement.dataset.readerSelectionConsumed='true';
           const range=selected.getRangeAt(0),ancestor=range.commonAncestorContainer,parent=ancestor.nodeType===1?ancestor as Element:ancestor.parentElement,block=parent?.closest('p,li,blockquote') as HTMLElement|null;
-          if(/\s/.test(text)&&block){handleParagraphClick(block,contents);return;}
+          if(/\s/.test(text)){
+            if(block&&analysisRef.current)handleParagraphClick(block,contents);
+            else {
+              setToolsOpen(false);setShowDetailed(false);
+              setToolSelection({text,location:contents.cfiFromRange(originalRange(range))});
+            }
+            return;
+          }
           const rect=range.getBoundingClientRect(),frame=contents.window.frameElement?.getBoundingClientRect(),cfi=contents.cfiFromRange(originalRange(range));
           openWord(text,cfi,sourceText(block)||sourceText(parent),rect.left+(frame?.left||0),sourceText(block?.previousElementSibling),sourceText(block?.nextElementSibling),viewportAnchor(block?.getBoundingClientRect()??rect,frame),block?createAnchorHandle(block,range,()=>findEpubSourceElement(epubContentsRef.current,cfi),wordLookupBounds('EPUB',flowRef.current)):undefined);
         };
@@ -2226,7 +2227,7 @@ export default function ReaderLayout({
       }
 
       const paragraphElement = Array.from(
-        containerRef.current?.querySelectorAll<HTMLButtonElement>(
+        containerRef.current?.querySelectorAll<HTMLElement>(
           '[data-pdf-selection-key]'
         ) ?? []
       ).find((element) => element.dataset.pdfSelectionKey === target);
@@ -2467,7 +2468,7 @@ export default function ReaderLayout({
             nextDisabled={!readingReady || (document.fileType === 'PDF' && pdfTotal !== null && currentPdfPage >= pdfTotal)}
             bookmarkDisabled={!readingReady || (document.fileType === 'PDF' && (pdfViewMode === 'original' ? pdfReadyPage !== pdfOriginalPage : !pdfTextState.paragraphs.length))}
           >
-            <ReadingModeControls format={format} preferences={readingPreferences.preferences} sourceLanguage={sourceLanguage} busy={semanticFlip.pending>0} status={semanticFlip.message} onFlow={setBookFlow} onFlip={readingPreferences.setSemanticFlip} onTarget={target=>readingPreferences.setTarget(sourceLanguage,target)} onRetry={semanticFlip.retry}/>
+            <ReadingModeControls format={format} preferences={readingPreferences.preferences} sourceLanguage={sourceLanguage} busy={semanticFlip.pending>0} status={semanticFlip.message} onParagraphAnalysis={readingPreferences.setParagraphAnalysis} onFlow={setBookFlow} onFlip={readingPreferences.setSemanticFlip} onTarget={target=>readingPreferences.setTarget(sourceLanguage,target)} onRetry={semanticFlip.retry}/>
             {supportsGroups&&<MeaningGroupControl enabled={meaningGroupReading} onChange={setMeaningGroupReading} status={meaningGroups} unsupported={meaningGroups.unsupported} skipped={meaningGroups.skipped} onRetry={meaningGroups.retry} lowSaturation={meaningGroupLowSaturation} onLowSaturationChange={setMeaningGroupLowSaturation}/>}
             {document.fileType === 'PDF' && <>
               <label className="flex items-center gap-2 text-sm">排版
@@ -2622,11 +2623,11 @@ export default function ReaderLayout({
       <style>{'::highlight(reader-hover-word){background-color:#c7dfff;color:#12243b;}'}</style>
       <ReaderNotebook key={currentUser.id+':'+document.id} documentId={document.id} userId={currentUser.id} title={document.title} open={notebookOpen} quote={toolSelection?.text}
         onClose={()=>{setNotebookOpen(false);requestReaderChrome('show');requestAnimationFrame(()=>containerRef.current?.querySelector<HTMLButtonElement>('[aria-controls="reader-notebook"]')?.focus({preventScroll:true}));}}/>
-      {<ReaderUtilities open={utilityOpen} onClose={()=>setUtilityOpen(false)}><ReadingTools initialTab={utilityTab} documentId={document.id} selection={toolSelection} open={utilityOpen} embedded onOpen={()=>{setShowDetailed(false);setToolsOpen(true);}} onClose={()=>setUtilityOpen(false)} entries={entries} onSave={saveReadingEntry}
+      {<ReaderUtilities open={utilityOpen} onClose={()=>setUtilityOpen(false)}><ReadingTools paragraphAnalysis={supportsGroups?{checked:readingPreferences.preferences.paragraphAnalysis,paused:effectiveFlip,onChange:readingPreferences.setParagraphAnalysis}:undefined} initialTab={utilityTab} documentId={document.id} selection={toolSelection} open={utilityOpen} embedded onOpen={()=>{setShowDetailed(false);setToolsOpen(true);}} onClose={()=>setUtilityOpen(false)} entries={entries} onSave={saveReadingEntry}
         onDelete={async id=>{await readingRequest('/api/documents/'+document.id+'/reading?entryId='+encodeURIComponent(id),{method:'DELETE'});setEntries(items=>items.filter(item=>item.id!==id));}}
-        onJump={jumpReading} onDetailed={()=>{if(toolSelection)setSelectedParagraph({key:toolSelection.location,text:toolSelection.text,preferredPanelSide:'right',anchorY:100,paragraphBounds:{left:24,top:80,right:320,bottom:160}});setToolsOpen(false);setShowDetailed(true);}} onRestoreSelection={setToolSelection}
+        onJump={jumpReading} onDetailed={!paragraphAnalysisActive?undefined:()=>{if(!analysisRef.current)return;if(toolSelection)setSelectedParagraph({key:toolSelection.location,text:toolSelection.text,preferredPanelSide:'right',anchorY:100,paragraphBounds:{left:24,top:80,right:320,bottom:160}});setToolsOpen(false);setShowDetailed(true);}} onRestoreSelection={setToolSelection}
         onQuote={quote=>{const content=epubContentsRef.current.find(c=>originalText(c.document.body).includes(quote));if(content){const node=Array.from(content.document.querySelectorAll('p,li')).find(e=>originalText(e).includes(quote));node?.scrollIntoView({block:'center'});if(node) {(node as HTMLElement).style.backgroundColor='rgba(0,122,255,.15)';}}else{const paragraph=pdfTextState.paragraphs.find(p=>p.text.includes(quote));if(paragraph)jumpToPdfBookmark(getPdfSelectionKey(document.id,paragraph.id));}}}/></ReaderUtilities>}
-      <StudyDock flow={document.fileType==='PDF'?'vertical':flow} kind={showDetailed?'paragraph':'word'} anchorHandle={toolSelection?.anchorHandle} onReturnToSource={()=>toolSelection&&jumpReading(toolSelection.location)} anchor={toolSelection?.anchor} open={!effectiveFlip&&(toolsOpen || Boolean(selectedParagraph && showDetailed))} side={(showDetailed?selectedParagraph?.preferredPanelSide:toolSelection?.side)||'right'} title={showDetailed?'段落结构与语法':'语境查词 · 阅读工具'} onClose={()=>{setToolsOpen(false);setShowDetailed(false);closeExplanationPanel();}} panel={effectiveFlip?null:selectedParagraph && showDetailed ? (
+      <StudyDock flow={document.fileType==='PDF'?'vertical':flow} kind={showDetailed?'paragraph':'word'} anchorHandle={toolSelection?.anchorHandle} onReturnToSource={()=>toolSelection&&jumpReading(toolSelection.location)} anchor={toolSelection?.anchor} open={!effectiveFlip&&(showDetailed?Boolean(paragraphAnalysisActive&&selectedParagraph):toolsOpen)} side={(showDetailed?selectedParagraph?.preferredPanelSide:toolSelection?.side)||'right'} title={showDetailed?'段落结构与语法':'语境查词 · 阅读工具'} onClose={()=>{setToolsOpen(false);setShowDetailed(false);closeExplanationPanel();}} panel={effectiveFlip||(showDetailed&&!paragraphAnalysisActive)?null:selectedParagraph && showDetailed ? (
 <ExplanationPanel
                 documentId={document.id}
                 text={selectedParagraph.text.slice(0,20000)}
@@ -2685,7 +2686,7 @@ export default function ReaderLayout({
                 }}
               />
             )}
-            <div data-pdf-text-scroll className={pdfViewMode === 'text' ? 'min-h-0 flex-1 overflow-y-auto' : 'hidden'} onScroll={() => {notifyGeometry();const page = getVisiblePdfBookmarkTarget()?.pageNumber;if(page) setPdfVisiblePage(page);}}>
+            <div data-pdf-text-scroll ref={pdfTextScrollRef} className={pdfViewMode === 'text' ? 'min-h-0 flex-1 overflow-y-auto' : 'hidden'} onScroll={() => {notifyGeometry();const page = getVisiblePdfBookmarkTarget()?.pageNumber;if(page) setPdfVisiblePage(page);}}>
             <div className="mx-auto w-full px-4 py-6 font-sans sm:px-6 sm:py-8"
               style={{maxWidth:bookSingleMeasure(pageWidth),fontFamily:bookFontFamily(bookFont),fontSize,lineHeight}}>
               <h1 className="mb-6 break-words text-xl font-bold leading-snug sm:text-2xl">
@@ -2746,18 +2747,19 @@ export default function ReaderLayout({
                               paragraph.id
                             );
                             const isActive =
-                              !effectiveFlip && selectedParagraph?.key === selectionKey;
+                              paragraphAnalysisActive && selectedParagraph?.key === selectionKey;
                             const explanation = isActive
                               ? pdfExplanations[selectionKey]
                               : null;
 
                             return (
                               <div key={paragraph.id} className="group relative">
-                              <button disabled={effectiveFlip} type="button" aria-label="分析本段结构与语法" title="分析本段结构与语法" className="float-right ml-2 rounded border border-border bg-card px-2 py-0.5 text-xs text-foreground hover:bg-muted" onClick={event=>openPdfParagraph(paragraph,event.currentTarget.parentElement!)}>段落分析</button>
-                              <button
-                                type="button"
+                              {paragraphAnalysisActive&&<button type="button" aria-label="分析本段结构与语法" title="分析本段结构与语法" className="float-right ml-2 rounded border border-border bg-card px-2 py-0.5 text-xs text-foreground hover:bg-muted" onClick={event=>openPdfParagraph(paragraph,event.currentTarget.parentElement!)}>段落分析</button>}
+                              <div
+                                role={paragraphAnalysisActive?'button':undefined}
+                                onKeyDown={event=>{if(analysisRef.current&&event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openPdfParagraph(paragraph,event.currentTarget);}}}
                                 data-pdf-selection-key={selectionKey}
-                                tabIndex={effectiveFlip?-1:0}
+                                tabIndex={paragraphAnalysisActive?0:undefined}
                                 style={{fontSize, lineHeight,overflowWrap:'anywhere'}}
                                 onMouseMove={event=>highlightWord(event.currentTarget.ownerDocument,wordAtPoint(event.currentTarget.ownerDocument,event.clientX,event.clientY,event.currentTarget)?.range)}
                                 onMouseLeave={event=>highlightWord(event.currentTarget.ownerDocument)}
@@ -2766,10 +2768,10 @@ export default function ReaderLayout({
                                 }
                                 className={cn(
                                   'mb-[1em] block w-full break-words rounded-md px-0.5 py-0.5 text-left font-sans text-inherit transition-colors focus-visible:outline-none',
-                                  !effectiveFlip && 'focus-visible:ring-2',
+                                  paragraphAnalysisActive && 'focus-visible:ring-2',
                                   'whitespace-pre-line',
                                   entries.some(e=>e.kind==='note'&&e.location===selectionKey)?'underline decoration-orange-400 decoration-2 underline-offset-4':'',
-                                  !effectiveFlip && pdfReaderParagraphClasses[theme],
+                                  paragraphAnalysisActive && pdfReaderParagraphClasses[theme],
                                   isActive
                                     ? pdfReaderActiveParagraphClasses[theme]
                                     : 'bg-transparent'
@@ -2784,7 +2786,7 @@ export default function ReaderLayout({
                                     isActive ? activeFocusTarget : null
                                   )}
                                 </span>
-                              </button>
+                              </div>
                               </div>
                             );
                           })}

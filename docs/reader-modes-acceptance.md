@@ -82,3 +82,7 @@ The real Next production bundle passed both constructor identities, Mapping=2 / 
 - 分页可点空白页边、使用方向键、触摸横拖。检查短拖松手能取消，长拖只提交一次；减少动态效果、无动画与纵向滚动都不应产生卷页层。跨章、对页、图像或标注复杂时，使用纸色而非猜测下一页。
 - 通过 `READER_QA_OUTPUT=/tmp/deepreader-books-qa node scripts/qa/reader-streaming.mjs --port 3047` 启动合成书，再在 Playwright 中调用 `runBookExperienceQA(page)`（`scripts/qa/book-experience.browser.mjs`）。它覆盖 390px、1440px、修改字体/字号/页宽、切换纵向时保留 CFI、空白轻点、刷新保留偏好。真实用户正文与凭据都不参与。
 - 西语定位另运行 `runEpubReadingRestoreQA`；选择/查词、语义翻牌、意群与原生滚动另运行 `runReaderModesQA`。保留已有文档、书签、账户、词典和数据库。
+
+## 整段分析开关（2026-12-05）
+
+启动上面的合成阅读器后，运行 `scripts/qa/reader-paragraph-opt-in.browser.mjs` 的 `runParagraphOptInQA(page, base)`，其中 `base` 为该本机测试服务地址。用 EPUB 和文字 PDF 检查：未开启时无整段蓝框，点词和拖选可用；在阅读设置开启后可分析整段，关闭后立即收起，刷新后记住选择。语义翻牌优先，不改变本来的开关值。

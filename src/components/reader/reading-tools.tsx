@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { speakInBrowser } from "./language-tools";
 import {requestReadingAnswer} from '@/lib/reading-stream-session';
 import type {ReadingRequest} from '@/server/reading-assistant/service';
@@ -28,6 +28,7 @@ export default function ReadingTools({
   onOpen,
   onJump,
   onDetailed,
+  paragraphAnalysis,
   entries,
   onSave,
   onDelete,
@@ -42,7 +43,8 @@ export default function ReadingTools({
   onClose: () => void;
   onOpen: () => void;
   onJump: (location: string) => void;
-  onDetailed: () => void;
+  onDetailed?: () => void;
+  paragraphAnalysis?: {checked:boolean;paused:boolean;onChange:(enabled:boolean)=>void};
   entries: ReadingEntry[];
   onSave: (
     kind: string,
@@ -66,6 +68,7 @@ export default function ReadingTools({
     sourceLanguage,
     setSourceLanguage,
   } = useReaderStore();
+  const paragraphHint=useId();
   const [tab, setTab] = useState(initialTab);
   useEffect(()=>setTab(initialTab),[initialTab]);
   const [query, setQuery] = useState("");
@@ -312,7 +315,10 @@ export default function ReadingTools({
                 </label>
                 {!selection && (
                   <p className="text-sm">
-                    点击正文段落或选中一句话，开始理解原文。
+                    {!paragraphAnalysis ? '切换为随屏排版后，可选中一句话开始阅读。'
+                      : paragraphAnalysis.paused ? '语义翻牌已开启。关闭翻牌后，可选中一句话使用 AI 阅读。'
+                      : paragraphAnalysis.checked ? '点击段落标记或选中一句话，开始理解原文。'
+                      : '选中一句话，开始理解原文。'}
                   </p>
                 )}
                 <div className="flex flex-wrap gap-2">
@@ -332,13 +338,13 @@ export default function ReadingTools({
                       {label}
                     </button>
                   ))}
-                  <button
+                  {onDetailed && <button
                     disabled={!selection}
                     className={button}
                     onClick={onDetailed}
                   >
                     句法详解
-                  </button>
+                  </button>}
                 </div>
                 <p className="text-xs text-muted-foreground">
                   回顾和自测仅针对当前已加载章节或 PDF 页
@@ -735,6 +741,13 @@ export default function ReadingTools({
             )}
             {tab === "settings" && (
               <>
+                {paragraphAnalysis&&<label className="flex min-h-11 cursor-pointer items-center gap-2">
+                  <input type="checkbox" aria-label="整段分析" aria-describedby={paragraphHint} checked={paragraphAnalysis.checked}
+                    onChange={e=>paragraphAnalysis.onChange(e.currentTarget.checked)} className="h-4 w-4 shrink-0 accent-[hsl(var(--primary))]"/>
+                  <span><span className="block text-sm">整段分析</span><span id={paragraphHint} className="block text-xs text-muted-foreground">
+                    {paragraphAnalysis.paused?'语义翻牌开启时暂停整段分析。':'点击段落标记，查看整段的结构与语法。'}
+                  </span></span>
+                </label>}
                 <label className="block text-sm">
                   字号 {fontSize}px
                   <input

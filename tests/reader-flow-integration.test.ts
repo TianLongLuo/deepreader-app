@@ -40,7 +40,8 @@ afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 const mount=()=>render(createElement(ReaderLayout,{document:{id:'book',title:'Fixture',fileType:'EPUB',language:'en'},currentUser:{id:'user',email:'fixture@example.test'}}));
 function openBar(){
  const trigger=screen.queryByRole('button',{name:'展开阅读工具栏',});
- if(trigger)fireEvent.click(trigger);
+ // A pointing-device click carries a click count; detail=0 is reserved for keyboard/AT activation.
+ if(trigger)fireEvent.click(trigger,{detail:1});
 }
 function readingOption(label:string){
  openBar();
@@ -110,6 +111,7 @@ it('keeps the shared AI budget usable after React Strict Mode effect replay',asy
 
 it('flip mode closes a pinned grammar panel and suppresses old Enter and selection listeners',async()=>{
  const view=mount();await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')).toBe('ready'));
+ fireEvent.click(readingOption('整段分析'));
  const doc=fixture.instances[0].content.document,p=doc.querySelector('p')!;fireEvent.keyDown(p,{key:'Enter'});await waitFor(()=>expect(screen.getByTestId('grammar-panel')).toBeTruthy());
  fireEvent.click(readingOption('语义翻牌'));await waitFor(()=>expect(screen.queryByTestId('grammar-panel')).toBeNull());
  fireEvent.keyDown(p,{key:'Enter'});const r=doc.createRange();r.selectNodeContents(p);doc.defaultView!.getSelection()!.addRange(r);fireEvent.mouseUp(p);
@@ -135,6 +137,7 @@ it('does not feed href navigation into a second ReactReader display owner',async
 });
 it('removes the legacy paragraph title and hover treatment while semantic mode is enabled',async()=>{
  const view=mount();await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')).toBe('ready'));
+ fireEvent.click(readingOption('整段分析'));
  const doc=fixture.instances[0].content.document,p=doc.querySelector('p')!;
  expect(p.title).toContain('点击单词');
  fireEvent.change(readingOption('阅读方式'),{target:{value:'vertical'}});await waitFor(()=>expect(fixture.instances).toHaveLength(2));
@@ -161,6 +164,7 @@ it('removes built-in arrow glyphs, wires blank edge navigation, and excludes ver
 it('removes paragraph focus targets in flip mode while retaining word click and restoring paragraph hover on exit',async()=>{
  const calls:string[]=[];vi.stubGlobal('fetch',async(url:string,options?:RequestInit)=>{calls.push(url);if(url==='/api/semantic-flip')return new Response([JSON.stringify({type:'start',requestId:'r',cached:false}),JSON.stringify({type:'complete',requestId:'r',value:{replacement:'a feline',provider:'fixture',model:'fixture'}})].join('\n'),{headers:{'Content-Type':'application/x-ndjson'}});return Response.json({items:[],progress:{location:anchor,percentage:30}});});
  const view=mount();await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')).toBe('ready'));
+ fireEvent.click(readingOption('整段分析'));
  const doc=fixture.instances[0].content.document,p=doc.querySelector('p')!;
  fireEvent.mouseEnter(p);expect(p.dataset.readerHovered).toBe('true');expect(p.tabIndex).toBe(0);
  p.focus();expect(doc.activeElement).toBe(p);fireEvent.click(readingOption('语义翻牌'));
@@ -178,6 +182,8 @@ it('drops PDF whole-paragraph hover and focus rings in flip mode and restores th
  const view=render(createElement(ReaderLayout,{document:{id:'pdfbook',title:'PDF Fixture',fileType:'PDF',language:'en'},currentUser:{id:'user',email:'fixture@example.test'}}));
  await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')).toBe('ready'));
  const paragraph=view.container.querySelector<HTMLElement>('[data-pdf-selection-key]')!;
+ expect(paragraph.className).not.toMatch(/hover:bg-|focus-visible:ring/);expect(paragraph.tabIndex).toBe(-1);expect(screen.queryByRole('button',{name:'分析本段结构与语法'})).toBeNull();
+ fireEvent.click(readingOption('整段分析'));
  expect(paragraph.className).toContain('hover:bg-muted');expect(paragraph.className).toContain('focus-visible:ring-2');
  fireEvent.click(readingOption('语义翻牌'));
  expect(paragraph.className).not.toMatch(/(?:hover:bg-|focus-visible:ring|\bring-1\b)/);
@@ -200,4 +206,59 @@ it('changes the real preferences from the top bar without visiting Aa, and both 
  expect((readingOption('意群阅读') as HTMLInputElement).checked).toBe(!wasMeaning);
  expect((readingOption('语义翻牌') as HTMLInputElement).checked).toBe(true);
  fireEvent.click(readingOption('语义翻牌'));expect(flip.getAttribute('aria-pressed')).toBe('false');
+});
+
+it('keeps an EPUB paragraph plain by default, opts in from Aa, and immediately dismisses an active analysis when disabled',async()=>{
+ const view=mount();await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')).toBe('ready'));
+ const doc=fixture.instances[0].content.document,p=doc.querySelector('p')!;
+ fireEvent.mouseEnter(p);fireEvent.keyDown(p,{key:'Enter'});
+ expect(p.hasAttribute('tabindex')).toBe(false);expect(p.dataset.readerHovered).not.toBe('true');
+ expect(screen.queryByTestId('grammar-panel')).toBeNull();
+ fireEvent.click(readingOption('整段分析'));fireEvent.mouseEnter(p);expect(p.dataset.readerHovered).toBe('true');
+ fireEvent.keyDown(p,{key:'Enter'});await waitFor(()=>expect(screen.getByTestId('grammar-panel')).toBeTruthy());
+ fireEvent.click(readingOption('整段分析'));expect(screen.queryByTestId('grammar-panel')).toBeNull();
+ expect(screen.queryByTestId('word-panel')).toBeNull();expect(p.dataset.readerActive).not.toBe('true');
+});
+
+it.each(['touch handles','keyboard','mouse drag'])('inserts only selected PDF prose across two pages into the notebook with %s (no analysis or click required)',async mode=>{
+ const blocks=[
+  {id:'quote1',orderIndex:0,pageNumber:1,text:'First sentence ends here.'},
+  {id:'quote2',orderIndex:1,pageNumber:2,text:'Second sentence starts here.'},
+ ];
+ vi.stubGlobal('fetch',async(url:string)=>Response.json(url.endsWith('/text')?{pageCount:2,paragraphs:blocks}:url.endsWith('/notebook')?{markdown:'',revision:null}:{items:[],progress:null}));
+ const view=render(createElement(ReaderLayout,{document:{id:'pdfquote',title:'PDF Quote',fileType:'PDF',language:'en'},currentUser:{id:'user',email:'fixture@example.test'}}));
+ await waitFor(()=>expect(view.container.querySelectorAll('[data-pdf-selection-key]')).toHaveLength(2));
+ openBar();fireEvent.click(screen.getByRole('button',{name:'笔记'}),{detail:1});
+ const note=await screen.findByRole('textbox',{name:'笔记正文'}) as HTMLTextAreaElement;
+ const [one,two]=Array.from(view.container.querySelectorAll('[data-pdf-selection-key]')).map(el=>document.createTreeWalker(el,NodeFilter.SHOW_TEXT).nextNode() as Text);
+ const sel=document.getSelection()!,range=document.createRange();range.setStart(one,6);range.setEnd(two,15);sel.removeAllRanges();sel.addRange(range);
+ if(mode==='touch handles')fireEvent(document,new Event('selectionchange'));
+ else if(mode==='keyboard')fireEvent.keyUp(two.parentElement!,{key:'ArrowRight',shiftKey:true});
+ else fireEvent.pointerUp(two.parentElement!,{pointerType:'mouse'});
+ const insert=await screen.findByRole('button',{name:'插入所选原文'});
+ if(mode==='touch handles'){
+   // Some touch browsers finish handle selection with a compatibility click on the end word.
+   const wordHit=vi.spyOn(await import('@/components/reader/study-interaction'),'wordAtPoint');
+   fireEvent.click(two.parentElement!,{clientX:10,clientY:10});expect(wordHit).not.toHaveBeenCalled();
+ }
+ expect(screen.queryByTestId('grammar-panel')).toBeNull();expect(screen.queryByTestId('word-panel')).toBeNull();
+ expect(sel.getRangeAt(0).startContainer).toBe(one);expect(sel.getRangeAt(0).endContainer).toBe(two);
+ fireEvent.click(insert);
+ expect(note.value).toBe('sentence ends here.\nSecond sentence');
+ sel.removeAllRanges();
+});
+
+it('moves focus to Aa after keyboard toolbar activation but never schedules that move after a pointer click',async()=>{
+ const view=mount();await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')).toBe('ready'));
+ const frames:FrameRequestCallback[]=[];
+ const schedule=vi.spyOn(window,'requestAnimationFrame').mockImplementation(cb=>{frames.push(cb);return 1;});
+ try{
+   const reveal=screen.getByRole('button',{name:'展开阅读工具栏'});
+   reveal.focus();fireEvent.click(reveal,{detail:0});
+   const aa=screen.getByRole('button',{name:'字体与版式'});
+   act(()=>{frames.splice(0).forEach(cb=>cb(0));});
+   expect(document.activeElement).toBe(aa);
+   fireEvent.keyDown(aa,{key:'Escape'});expect(document.activeElement).toBe(reveal);
+   openBar();expect(frames).toHaveLength(0);
+ }finally{schedule.mockRestore();}
 });

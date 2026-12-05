@@ -4,11 +4,11 @@ import {act,cleanup,renderHook} from '@testing-library/react';
 import {createElement} from 'react';
 import {renderToString} from 'react-dom/server';
 import {readReadingPreferences,writeReadingPreferences,useReadingPreferences} from '@/components/reader/reading-preferences';
-const defaults={bookFont:'serif',pageWidth:'comfortable',spread:'auto',pageTurn:'curl',flow:'paginated',semanticFlip:false,autoPronounce:false,targets:{en:'en',es:'en'}};
+const defaults={bookFont:'serif',pageWidth:'comfortable',spread:'auto',pageTurn:'curl',flow:'paginated',semanticFlip:false,autoPronounce:false,paragraphAnalysis:false,targets:{en:'en',es:'en'}};
 afterEach(()=>{cleanup();vi.restoreAllMocks();localStorage.clear();});
 it('keeps new account preferences separate from legacy dictionary and theme keys',()=>{
  const values=new Map([['reader-preferences','legacy'],['deepreader:dictionary-expanded:alice','false']]),storage={getItem:(k:string)=>values.get(k)??null,setItem:(k:string,v:string)=>{values.set(k,v);}};
- writeReadingPreferences('a',{flow:'vertical',semanticFlip:true,autoPronounce:false,targets:{en:'zh',es:'en'}},storage);expect(readReadingPreferences('a',storage)).toMatchObject({flow:'vertical',semanticFlip:true});expect(readReadingPreferences('b',storage)).toEqual(defaults);expect(values.get('reader-preferences')).toBe('legacy');expect(values.get('deepreader:dictionary-expanded:alice')).toBe('false');
+ writeReadingPreferences('a',{flow:'vertical',semanticFlip:true,autoPronounce:false,paragraphAnalysis:false,targets:{en:'zh',es:'en'}},storage);expect(readReadingPreferences('a',storage)).toMatchObject({flow:'vertical',semanticFlip:true});expect(readReadingPreferences('b',storage)).toEqual(defaults);expect(values.get('reader-preferences')).toBe('legacy');expect(values.get('deepreader:dictionary-expanded:alice')).toBe('false');
  expect(JSON.parse(values.get('deepreader-reading:a')!).version).toBe(1);
 });
 it.each(['bad JSON','{"version":2,"preferences":{}}','{"version":1,"preferences":{"flow":"sideways","semanticFlip":true,"targets":{"en":"en","es":"en"}}}'])('ignores malformed versioned preferences',stored=>expect(readReadingPreferences('malformed',{getItem:()=>stored})).toEqual(defaults));
@@ -39,4 +39,23 @@ it('defaults old preferences to silent lookup and remembers the opt-in for just 
  expect(JSON.parse(localStorage.getItem(key)!).preferences.autoPronounce).toBe(true);
  h.rerender({userId:'pronunciation-bob'});expect(h.result.current.preferences.autoPronounce).toBe(false);
  h.rerender({userId:'pronunciation-alice'});expect(h.result.current.preferences.autoPronounce).toBe(true);
+});
+
+it('requires explicit paragraph analysis for every account, preserving unrelated older settings',()=>{
+ const id='paragraph-existing',key='deepreader-reading:'+id;
+ const legacy={flow:'vertical',semanticFlip:true,autoPronounce:true,targets:{en:'zh',es:'es'},pageTurn:'none'};
+ localStorage.setItem(key,JSON.stringify({version:1,preferences:legacy}));
+ const reader=renderHook(({userId})=>useReadingPreferences(userId),{initialProps:{userId:id}});
+ expect(reader.result.current.preferences).toMatchObject({...legacy,paragraphAnalysis:false});
+ act(()=>reader.result.current.setParagraphAnalysis(true));
+ expect(JSON.parse(localStorage.getItem(key)!).preferences).toMatchObject({...legacy,paragraphAnalysis:true});
+ reader.rerender({userId:'paragraph-second'});expect(reader.result.current.preferences.paragraphAnalysis).toBe(false);
+ reader.rerender({userId:id});expect(reader.result.current.preferences.paragraphAnalysis).toBe(true);
+ act(()=>reader.result.current.setParagraphAnalysis(false));
+ expect(readReadingPreferences(id,localStorage)).toMatchObject({...legacy,paragraphAnalysis:false});
+});
+it.each([null,1,'true'])('treats malformed paragraph consent %s as off without resetting other preferences',paragraphAnalysis=>{
+ const legacy={flow:'vertical',semanticFlip:true,targets:{en:'en',es:'zh'},paragraphAnalysis};
+ const saved=readReadingPreferences('paragraph-invalid',{getItem:()=>JSON.stringify({version:1,preferences:legacy})});
+ expect(saved).toMatchObject({...legacy,paragraphAnalysis:false});
 });
