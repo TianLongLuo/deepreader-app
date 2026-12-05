@@ -26,6 +26,9 @@ function Preview({raw}:{raw:string}){
  const list=raw.match(/^([-*+]|\d+[.)])\s+([\s\S]*)$/);if(list)return <p><span aria-hidden="true">{list[1].length===1?'•':list[1]} </span><Inline raw={list[2]}/></p>;
  return <p><Inline raw={raw||'\u00a0'}/></p>;
 }
+function fitBlock(el:HTMLTextAreaElement){
+ el.style.height='1px';el.style.height=Math.max(44,el.scrollHeight+2)+'px';
+}
 export function MarkdownNotebookEditor({markdown,onChange}:{markdown:string;onChange:(v:string)=>void}){
  const [source,setSource]=useState(false);const next=useRef(0),make=(raw:string):Block=>({id:++next.current,raw});
  const [blocks,setBlocks]=useState<Block[]>(()=>split(markdown).map(make));
@@ -33,7 +36,15 @@ export function MarkdownNotebookEditor({markdown,onChange}:{markdown:string;onCh
  const blockNodes=useRef(new Map<number,HTMLElement>());
  const [active,setActive]=useState<number|null>(null),[menu,setMenu]=useState(false);
  useEffect(()=>{if(markdown!==last.current){last.current=markdown;setBlocks(split(markdown).map(make));setActive(null);setMenu(false);}},[markdown]);
- useLayoutEffect(()=>{const el=input.current;if(el){el.style.height='1px';el.style.height=Math.max(44,el.scrollHeight+2)+'px';if(caret.current!==null){el.focus({preventScroll:true});el.setSelectionRange(caret.current,caret.current);caret.current=null;}}},[blocks,active]);
+ useLayoutEffect(()=>{const el=input.current;if(el){fitBlock(el);if(caret.current!==null){el.focus({preventScroll:true});el.setSelectionRange(caret.current,caret.current);caret.current=null;}}},[blocks,active]);
+ // Width, not only typing, changes the number of wrapped lines in an active block.
+ useLayoutEffect(()=>{
+  const el=input.current,parent=el?.parentElement;if(!el||!parent)return;
+  if(typeof ResizeObserver==='undefined'){const resize=()=>fitBlock(el);window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize);}
+  let lastWidth=-1;
+  const observer=new ResizeObserver(entries=>{const width=entries[0]?.contentRect.width;if(width!==undefined&&width!==lastWidth){lastWidth=width;fitBlock(el);}});
+  observer.observe(parent);return()=>observer.disconnect();
+ },[active]);
  function update(list:Block[]){const raw=list.map(x=>x.raw).join('\n');if(raw.length>notebookLimit)return false;last.current=raw;setBlocks(list);onChange(raw);return true;}
  function write(index:number,raw:string){return update(blocks.map((b,i)=>i===index?{...b,raw}:b));}
  const edit=(b:Block,at=b.raw.length)=>{caret.current=at;setMenu(false);setActive(b.id);};

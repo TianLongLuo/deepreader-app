@@ -1,4 +1,5 @@
 'use client';
+import {watchReaderViewport} from './reader-viewport-resize';
 import {createSemanticHover} from './semantic-hover';
 import { viewportAnchor, type StudyAnchor } from './floating-study-layout';
 import {createAnchorHandle,wordLookupBounds,type AnchorHandle} from './selection-anchor';
@@ -228,7 +229,7 @@ type RenditionLike = {
 };
 
 type EngineView=Omit<LoadedViewPort,'document'> & {contents:SessionContents & {resizeCheck():void};iframe?:HTMLIFrameElement;size(width:number,height:number):void};
-type PinnedEngine={started?:Promise<unknown>;manager?:Omit<ContinuousManagerPort,'check'|'update'> & {check?:ContinuousManagerPort['check'];update?:ContinuousManagerPort['update'];layout?:{delta?:number}};
+type PinnedEngine={started?:Promise<unknown>;manager?:Omit<ContinuousManagerPort,'check'|'update'> & {_stageSize?:{width:number;height:number};updateLayout?:()=>void;check?:ContinuousManagerPort['check'];update?:ContinuousManagerPort['update'];layout?:{delta?:number}};
  views():EngineView[]|{all():EngineView[]};reportLocation():unknown;
  on(name:string,fn:(value:unknown)=>void):void;off(name:string,fn:(value:unknown)=>void):void;
  hooks:{content:{register(fn:(contents:SessionContents)=>void):void;deregister(fn:(contents:SessionContents)=>void):void}}};
@@ -1099,12 +1100,13 @@ export default function ReaderLayout({
   const [fixedLayout,setFixedLayout]=useState(false);
   const flowRef=useRef(flow);flowRef.current=fixedLayout?'paginated':flow;
   const sessionRef=useRef<EpubSession|null>(null);
+  const provenStage=useRef<{owner:EpubSession;width:number;height:number}|null>(null);
   const initialAnchorRef=useRef({location:'',percentage:0});
   const restoreAttemptRef=useRef<RestoreAttempt|null>(null);
   const retryReasonRef=useRef<RestoreReason>('initial');
   const [epubAttempt,setEpubAttempt]=useState(0);
   const [restoreFailure,setRestoreFailure]=useState<RestoreFailure|null>(null);
-  const runRestoreRef=useRef<(anchor:ReadingProgressSnapshot,reason:RestoreReason)=>void>(()=>{});
+  const runRestoreRef=useRef<(anchor:ReadingProgressSnapshot,reason:RestoreReason)=>void|Promise<void>>(()=>{});
   const [syncError, setSyncError] = useState('');
   // This queue survives effect resubscriptions while the keyed reader stays mounted.
   const [progressSync] = useState(() => createProgressSync(
@@ -1830,19 +1832,34 @@ export default function ReaderLayout({
       return;
     }
 
-    const updateViewportFrame = () => {
-      setViewportFrame({width:container.clientWidth,height:container.clientHeight});
-      if(sessionRef.current&&restore.phase()==='ready'){const anchor=restore.lastConfirmed();if(anchor)runRestoreRef.current(anchor,'resize');}
-    };
-
-    updateViewportFrame();
-
-    const observer = new ResizeObserver(updateViewportFrame);
-    observer.observe(container.querySelector('[data-reading-body]') ?? container);
-
-    return () => {
-      observer.disconnect();
-    };
+    return watchReaderViewport({
+      root:container, paper:container.querySelector<HTMLElement>('[data-reading-body]') ?? container,
+      onSize:()=>setViewportFrame({width:container.clientWidth,height:container.clientHeight}),
+      readAnchor:()=>{
+        const owner=sessionRef.current,attempt=restoreAttemptRef.current;
+        const at=restore.phase()==='ready'?restore.lastConfirmed():restore.phase()==='restoring'&&attempt?.reason==='resize'?attempt.anchor:null;
+        return owner&&at?{owner,attempt,at}:null;
+      },
+      reflow:anchor=>{
+        // A split pane changes the paper without resizing the browser window. The
+        // epub.js stage otherwise keeps the old column width until a later turn.
+        const owner=sessionRef.current;if(!owner)return;
+        const stage=owner.port.manager.container,last=provenStage.current;
+        // Opening a companion pane often only shrinks the book's outer margins.
+        // If the proved paper still fits exactly, don't move the reader at all.
+        const manager=(renditionRef.current as unknown as PinnedEngine|null)?.manager;
+        const calculated=manager?._stageSize;
+        if(stage&&last?.owner===owner&&restore.phase()==='ready'&&last.width===stage.clientWidth&&last.height===stage.clientHeight&&
+          calculated?.width===stage.clientWidth&&calculated.height===stage.clientHeight)return;
+        manager?.updateLayout?.();
+        const attempt=restoreAttemptRef.current;
+        // Held arrow keys can resize again before the previous proof completes.
+        // The latest width wins, without taking the CFI from an intermediate layout.
+        const at=anchor&&anchor.owner===sessionRef.current&&anchor.attempt===attempt?anchor.at:
+          restore.phase()==='ready'?restore.lastConfirmed():null;
+        if(at)return runRestoreRef.current(at,'resize');
+      },
+    });
   }, []);
 
   useEffect(() => {
@@ -1955,7 +1972,7 @@ export default function ReaderLayout({
     const current=sessionRef.current;if(!current)return;
     const attempt={anchor,reason};restoreAttemptRef.current=attempt;
     setReadingReady(false);setRestoreFailure(null);
-    void current.restoreTo(anchor,reason).catch(error=>{
+    return current.restoreTo(anchor,reason).catch(error=>{
       if(sessionRef.current!==current||restoreAttemptRef.current!==attempt)return;
       setRestoreFailure(error instanceof InvalidEpubAnchorError?'invalid':error instanceof EpubRestoreTimeoutError?'timeout':'other');
     });
@@ -2067,7 +2084,10 @@ export default function ReaderLayout({
        return epubSourceAnchor(content,within);
       },percentage:cfi=>{const ratio=rendition.book?.locations?.percentageFromCfi(cfi);return typeof ratio==='number'&&Number.isFinite(ratio)&&ratio>=0?ratio*100:NaN;}},restore,
       onPhase:()=>{if(sessionRef.current!==session)return;setReadingPhase(session.phase());setReadingReady(readingLoadedRef.current&&session.phase()==='ready');notifyGeometry();},
-      onProgress:snapshot=>{if(sessionRef.current!==session)return;progressRef.current=snapshot;currentLocationRef.current=snapshot.location;setLocation(snapshot.location);setEpubPercentage(snapshot.percentage);},
+      onProgress:(snapshot,restored)=>{if(sessionRef.current!==session)return;
+        const stage=session.port.manager.container;
+        if(restored&&stage)provenStage.current={owner:session,width:stage.clientWidth,height:stage.clientHeight};
+        progressRef.current=snapshot;currentLocationRef.current=snapshot.location;setLocation(snapshot.location);setEpubPercentage(snapshot.percentage);},
       onScroll:()=>{notifyGeometry();if(!useReaderStore.getState().studyPinned){setToolsOpen(false);setShowDetailed(false);closeExplanationPanel();}},
       onContents:contents=>{
         const owned:Array<()=>void>=[],own=(off:()=>void)=>owned.push(off);notifyGeometry();epubContentsRef.current=[...epubContentsRef.current.filter(c=>c.document!==contents.document),contents];
@@ -2624,7 +2644,7 @@ export default function ReaderLayout({
       <div className="relative h-full min-h-0">
         {document.fileType === 'EPUB' ? (
           <>
-          <div className="absolute inset-0 isolate overflow-hidden" data-book-paper="" ref={bookSurfaceRef}
+          <div className="absolute inset-0 isolate overflow-hidden" data-book-paper="" data-paper-flow={fixedLayout?'paginated':flow} ref={bookSurfaceRef}
             onTouchStartCapture={event=>event.stopPropagation()} onMouseDownCapture={event=>event.stopPropagation()}>
           <ReactReader
             key={`${document.id}:${flow}:${fixedLayout}:${paper.pageWidth}:${paper.spread}:${epubAttempt}`}

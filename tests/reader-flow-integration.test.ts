@@ -79,6 +79,15 @@ it('routes a Mac horizontal wheel burst over EPUB text and the outside paper gut
  for(const x of [18,31,52,36,12])body.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaX:x,deltaY:1}));
  await waitFor(()=>expect(r.next).toHaveBeenCalledTimes(1));expect(r.prev).not.toHaveBeenCalled();
 });
+it('switches the scrollbar presentation scope on the actual EPUB paper without hiding pagination controls',async()=>{
+ const view=mount();await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')).toBe('ready'));
+ const paper=()=>view.container.querySelector('[data-book-paper]');
+ expect(paper()?.getAttribute('data-paper-flow')).toBe('paginated');
+ fireEvent.change(readingOption('阅读方式'),{target:{value:'vertical'}});
+ await waitFor(()=>expect(paper()?.getAttribute('data-paper-flow')).toBe('vertical'));
+ fireEvent.change(readingOption('阅读方式'),{target:{value:'paginated'}});
+ await waitFor(()=>expect(paper()?.getAttribute('data-paper-flow')).toBe('paginated'));
+});
 it('offers an explicit restore retry without overwriting the saved anchor on display failure',async()=>{
  const view=mount();await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')).toBe('ready'));
  fixture.hold=true;fireEvent.change(readingOption('阅读方式'),{target:{value:'vertical'}});await waitFor(()=>expect(fixture.instances).toHaveLength(2));

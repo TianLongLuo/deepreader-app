@@ -3,6 +3,7 @@ import {useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import {NotebookPen,Quote,X} from 'lucide-react';
 import {libraryDisplayTitle} from '../documents/library-model';
 import {MarkdownNotebookEditor} from './notebook-editor';
+import {NotebookResizeGrip} from './notebook-resize-grip';
 import {createNotebookSession,notebookHttp,notebookLimit} from './notebook-session';
 const labels={loading:'正在打开…','load-error':'尚未同步',saved:'已同步',dirty:'待保存',saving:'正在保存…',error:'尚未同步',conflict:'发现另一版本'} as const;
 export default function ReaderNotebook({documentId,userId,title,open,onClose,quote}:{documentId:string;userId:string;title:string;open:boolean;onClose:()=>void;quote?:string}){
@@ -20,6 +21,7 @@ export default function ReaderNotebook({documentId,userId,title,open,onClose,quo
  const unavailable=state.status==='loading'||state.status==='load-error';
  return <aside id="reader-notebook" data-reader-utility="" className="book-notebook" aria-labelledby="reader-notebook-title"
   onKeyDown={e=>{if(e.key==='s'&&(e.metaKey||e.ctrlKey)){e.preventDefault();void session.flush();}else if(e.key==='Escape'&&!e.nativeEvent.isComposing){e.stopPropagation();onClose();}}}>
+  <NotebookResizeGrip userId={userId}/>
   <header className="notebook-header"><div><p><NotebookPen size={15} aria-hidden="true"/>阅读笔记</p><h2 id="reader-notebook-title" ref={heading} tabIndex={-1}>{libraryDisplayTitle(title)}</h2></div>
    <button type="button" className="notebook-close" aria-label="关闭书籍笔记" onClick={onClose}><X size={19}/></button></header>
   <div className="notebook-scroll">

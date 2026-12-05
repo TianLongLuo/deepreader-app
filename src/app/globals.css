@@ -74,6 +74,13 @@
 }
 .no-scrollbar { scrollbar-width:none; }
 .no-scrollbar::-webkit-scrollbar { display:none; }
+
+/* epub.js scrolls its host stage, not the chapter iframe. Hide only the ink-area
+   scrollbars: keep native wheel, touch, focus navigation and scrollTop intact. */
+[data-book-paper][data-paper-flow="vertical"] .epub-container,
+[data-pdf-text-scroll] { scrollbar-width:none; scrollbar-gutter:auto; }
+[data-book-paper][data-paper-flow="vertical"] .epub-container::-webkit-scrollbar,
+[data-pdf-text-scroll]::-webkit-scrollbar { display:none; }
 .glass { background:hsl(var(--card)/.94);border:1px solid hsl(var(--border));backdrop-filter:blur(12px); }
 .page-shell,.cat-page-shell { position:relative;min-height:100%;padding:36px clamp(20px,4vw,56px);margin-inline:auto; }
 .cat-heading {color:hsl(var(--foreground));}
@@ -100,9 +107,21 @@ nav a[aria-current="page"]{background:hsl(var(--muted));color:hsl(var(--foregrou
 @media(forced-colors:active){[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-2px;}}
 
 /* An explicitly opened notebook is a companion pane, not a dictionary popover. */
-.book-notebook{position:absolute;z-index:35;inset:0 0 0 auto;width:clamp(310px,28vw,445px);display:flex;flex-direction:column;min-height:0;border-inline-start:1px solid hsl(var(--border));background:hsl(var(--card));color:hsl(var(--foreground));text-align:start;}
-@media(min-width:800px){[data-book-notebook-open=true]>[data-study-layout]{margin-inline-end:clamp(310px,28vw,445px);}
-[data-book-notebook-open=true]>[data-reader-chrome]{right:clamp(310px,28vw,445px);}}
+[data-book-notebook-open]{--book-notebook-width:clamp(310px,28vw,445px);}
+.book-notebook{position:absolute;z-index:35;inset:0 0 0 auto;width:var(--book-notebook-width);display:flex;flex-direction:column;min-height:0;border-inline-start:1px solid hsl(var(--border));background:hsl(var(--card));color:hsl(var(--foreground));text-align:start;}
+@media(min-width:800px){[data-book-notebook-open=true]>[data-study-layout]{margin-inline-end:var(--book-notebook-width);}
+[data-book-notebook-open=true]>[data-reader-chrome]{right:var(--book-notebook-width);}}
+/* The separator spans the seam, not the notes editor. Only its preview moves during a drag. */
+.notebook-resize-grip{position:absolute;inset:0 auto 0 -12px;width:24px;display:grid;place-items:center;cursor:col-resize;touch-action:none;user-select:none;z-index:2;}
+.notebook-resize-grip[hidden]{display:none;}
+.notebook-resize-grip::before{content:"";width:4px;height:36px;border-radius:4px;background:hsl(var(--muted-foreground)/.5);}
+.notebook-resize-grip:hover::before,.notebook-resize-grip:focus-visible::before{background:hsl(var(--primary));}
+.notebook-resize-grip:focus-visible{outline:2px solid hsl(var(--primary));outline-offset:-2px;}
+[data-notebook-resize-preview]{position:absolute;inset:0;z-index:1000;cursor:col-resize;touch-action:none;user-select:none;}
+[data-notebook-resize-preview]::after{content:"";position:absolute;inset:0 var(--preview-width) 0 auto;border-left:2px solid hsl(var(--primary));}
+@media(any-pointer:coarse) and (min-width:800px){.notebook-resize-grip{width:44px;inset-inline-start:-30px;}.notebook-resize-grip::before{transform:translateX(8px);}}
+@media(max-width:799px){.notebook-resize-grip,[data-notebook-resize-preview]{display:none;}}
+@media(forced-colors:active){.notebook-resize-grip::before{background:ButtonText;}[data-notebook-resize-preview]::after{border-color:Highlight;}}
 .notebook-header,.notebook-footer,.notebook-tools,.notebook-header p,.notebook-footer button,.notebook-segment,.notebook-palette,.notebook-block,.notebook-add{display:flex;align-items:center;}
 .notebook-header{gap:10px;justify-content:space-between;padding:max(20px,env(safe-area-inset-top)) 19px 14px;border-bottom:1px solid hsl(var(--border));}
 .notebook-header>div,.notebook-block-view{min-width:0;}
