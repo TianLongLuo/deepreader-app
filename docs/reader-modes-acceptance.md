@@ -86,3 +86,7 @@ The real Next production bundle passed both constructor identities, Mapping=2 / 
 ## 整段分析开关（2026-12-05）
 
 启动上面的合成阅读器后，运行 `scripts/qa/reader-paragraph-opt-in.browser.mjs` 的 `runParagraphOptInQA(page, base)`，其中 `base` 为该本机测试服务地址。用 EPUB 和文字 PDF 检查：未开启时无整段蓝框，点词和拖选可用；在阅读设置开启后可分析整段，关闭后立即收起，刷新后记住选择。语义翻牌优先，不改变本来的开关值。
+
+## 单击查词窗口（2026-12-05）
+
+在本机合成书服务上运行 `scripts/qa/reader-word-popup.browser.mjs`。覆盖桌面鼠标与手机触摸、EPUB 分页与纵向、PDF 文字：点词时量取原词和浮窗的矩形，检查它们之间的间隙、向上避让、屏内边界；再查另一词验证未固定时跟随、固定时只更新释义。

@@ -1,18 +1,49 @@
 export type StudyAnchor = {left:number;right:number;top:number;bottom:number};
 export type FloatingFrame = {left:number;top:number;width:number;height:number;crowded?:boolean};
+type Size = {width:number;height:number};
+const clamp = (n:number,low:number,high:number) => Math.max(low,Math.min(n,high));
+const inset = 12;
+
+/** Both the word and the returned box are in reader-local CSS pixels.
+ * Align the near edge, then flip the alignment only if the far edge would clip. */
+function placeLookup(width:number,height:number,size:Size,side:'left'|'right',word?:StudyAnchor):FloatingFrame {
+  const xInset=Math.min(inset,width/2),yInset=Math.min(inset,height/2);
+  const right=width-xInset, bottom=height-yInset;
+  const w=size.width,h=size.height;
+  const fallback=()=>({left:side==='left'?xInset:right-w,top:yInset,width:w,height:h});
+  if(!word || !Object.values(word).every(Number.isFinite) ||
+      word.right<0 || word.left>width || word.bottom<0 || word.top>height) return fallback();
+
+  const x=clamp(word.left+w<=right ? word.left : word.right-w,xInset,right-w);
+  const after=clamp(word.bottom+inset,yInset,bottom),before=clamp(word.top-inset,yInset,bottom);
+  const below=bottom-after,above=before-yInset;
+  // A scrollable short lookup can stay with its word without moving the book.
+  // In unusually shallow windows, try the side before reducing it to a header.
+  const usefulHeight=Math.min(h,140);
+  if(Math.max(below,above)<usefulHeight){
+    const sideTop=clamp(word.top,yInset,bottom-h);
+    if(word.right+inset+w<=right)return {left:Math.max(xInset,word.right+inset),top:sideTop,width:w,height:h};
+    if(word.left-inset-w>=xInset)return {left:Math.min(right-w,word.left-inset-w),top:sideTop,width:w,height:h};
+  }
+  const useBelow=below>=h || (above<h && below>=above);
+  const available=useBelow?below:above;
+  if(available<Math.min(64,h)){
+    // An extremely small viewport or a selection filling the viewport leaves
+    // no usable clear spot. Keep the controls reachable and flag the overlap.
+    const compact=Math.min(h,180);
+    return {left:x,top:useBelow?bottom-compact:yInset,width:w,height:compact,crowded:true};
+  }
+  const cardHeight=Math.min(h,available);
+  return {left:x,top:useBelow?after:before-cardHeight,width:w,height:cardHeight};
+}
 export function floatingPanelLayout(width:number,height:number,requested:{width:number;height:number},side:'left'|'right',anchor?:StudyAnchor,mode:{flow?:'vertical'|'paginated';kind?:'word'|'paragraph'}={}):FloatingFrame {
-  const gap=mode.flow==='vertical'&&mode.kind==='word'?20:12;
+  const gap=inset;
   const availableWidth=Math.max(0,width-gap*2),availableHeight=Math.max(0,height-gap*2);
   const wanted={width:Math.min(availableWidth,Math.max(280,Number.isFinite(requested.width)?requested.width:440)),height:Math.min(availableHeight,Math.max(180,Number.isFinite(requested.height)?requested.height:600))};
-  if(mode.flow==='vertical'&&mode.kind==='word'){
-    // A short card leaves the surrounding reading visible; no reserved layout space.
-    wanted.height=Math.min(wanted.height,width<=600?Math.round(height*.38):360);
-    if(width<=600){
-      const margin=12,w=Math.min(width-24,wanted.width+16),h=Math.min(height-24,wanted.height);
-      let top=height-margin-h;
-      if(anchor&&anchor.bottom>top-gap&&anchor.top<height-margin){const above=anchor.top-gap-h;if(above>=margin)top=above;else if(anchor.bottom+gap+h<=height-margin)top=anchor.bottom+gap;}
-      return {left:(width-w)/2,top:Math.max(margin,top),width:w,height:h,crowded:Boolean(anchor&&top<anchor.bottom&&top+h>anchor.top)};
-    }
+  if(mode.kind==='word'){
+    if(width<=600)wanted.height=Math.min(wanted.height,Math.round(height*.38));
+    else if(mode.flow==='vertical')wanted.height=Math.min(wanted.height,360);
+    return placeLookup(width,height,wanted,side,anchor);
   }
   const base={left:side==='left'?gap:width-gap-wanted.width,top:gap,...wanted};
   if(!anchor||anchor.right<0||anchor.left>width||anchor.bottom<0||anchor.top>height)return base;
@@ -36,7 +67,6 @@ export function floatingPanelLayout(width:number,height:number,requested:{width:
     return {...position,...compact,crowded:true};
   }
   const w=Math.min(region.width,wanted.width),h=Math.min(region.height,wanted.height);
-  const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(v,max));
   // Position against the selection, not against a distant viewport corner.
   const x=region===left?anchor.left-gap-w:region===right?anchor.right+gap:anchor.left;
   const y=region===above?anchor.top-gap-h:region===below?anchor.bottom+gap:anchor.top;

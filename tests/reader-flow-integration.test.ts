@@ -24,7 +24,7 @@ vi.mock('react-reader',()=>({ReactReaderStyle:{readerArea:{}},ReactReader:(props
  return createElement('iframe',{ref:iframe,'data-fixture-flow':props.epubOptions?.flow});
 }}));
 vi.mock('next/link',()=>({default:(props:Record<string,unknown>)=>createElement('a',props)}));
-vi.mock('@/components/reader/study-dock',()=>({default:({children,panel,open}:{children:unknown;panel:unknown;open:boolean})=>createElement('div',{'data-reading-body':true},children as never,open?panel as never:null)}));
+vi.mock('@/components/reader/study-dock',()=>({default:({children,panel,open,anchor}:{children:unknown;panel:unknown;open:boolean;anchor?:unknown})=>createElement('div',{'data-reading-body':true,'data-lookup-geometry':open?JSON.stringify(anchor):undefined},children as never,open?panel as never:null)}));
 vi.mock('@/components/reader/reader-utilities',()=>({default:()=>null}));
 vi.mock('@/components/reader/word-lookup-content',()=>({default:()=>createElement('div',{'data-testid':'word-panel'})}));
 vi.mock('@/components/reader/explanation-panel',()=>({default:()=>createElement('div',{'data-testid':'grammar-panel'})}));
@@ -261,4 +261,39 @@ it('moves focus to Aa after keyboard toolbar activation but never schedules that
    fireEvent.keyDown(aa,{key:'Escape'});expect(document.activeElement).toBe(reveal);
    openBar();expect(frames).toHaveLength(0);
  }finally{schedule.mockRestore();}
+});
+
+it.each(['click','selection'])('anchors an EPUB %s to the word, in outer viewport coordinates',async mode=>{
+ const view=mount();await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')).toBe('ready'));
+ const doc=fixture.instances[0].content.document,p=doc.querySelector('p')!;
+ const word=doc.createRange();word.setStart(p.firstChild!,4);word.setEnd(p.firstChild!,9);
+ Object.defineProperty(doc.defaultView!.Range.prototype,'getClientRects',{configurable:true,value:()=>[new DOMRect(46,123,55,21)]});
+ doc.defaultView!.frameElement!.getBoundingClientRect=()=>new DOMRect(20,30,900,600);
+ if(mode==='selection'){
+   const sel=doc.getSelection()!;sel.removeAllRanges();sel.addRange(word);
+   fireEvent.mouseUp(p,{clientX:94,clientY:135});
+ }else{
+   Object.defineProperty(doc,'caretRangeFromPoint',{configurable:true,value:()=>word});
+   fireEvent.click(p,{clientX:74,clientY:132});
+ }
+ await screen.findByTestId('word-panel');
+ expect(JSON.parse(view.container.querySelector('[data-lookup-geometry]')!.getAttribute('data-lookup-geometry')!)).toEqual({left:66,top:153,right:121,bottom:174});
+});
+
+it('anchors an explicitly selected PDF word to its range even when the release is outside the word',async()=>{
+ vi.stubGlobal('fetch',async(url:string)=>Response.json(url.endsWith('/text')?{pageCount:1,paragraphs:[{id:'words',orderIndex:0,pageNumber:1,text:'First sentence ends here.'}]}:{items:[],progress:null}));
+ const view=render(createElement(ReaderLayout,{document:{id:'pdflookup',title:'PDF',fileType:'PDF',language:'en'},currentUser:{id:'user',email:'fixture@example.test'}}));
+ await waitFor(()=>expect(view.container.querySelector('[data-pdf-selection-key]')).toBeTruthy());
+ const el=view.container.querySelector('[data-pdf-selection-key]')!,txt=document.createTreeWalker(el,NodeFilter.SHOW_TEXT).nextNode()!;
+ const r=document.createRange();r.setStart(txt,6);r.setEnd(txt,14);
+ const sel=document.getSelection()!;sel.removeAllRanges();sel.addRange(r);
+ const previous=Object.getOwnPropertyDescriptor(Range.prototype,'getClientRects');
+ Object.defineProperty(Range.prototype,'getClientRects',{configurable:true,value:function(this:Range){return this.startOffset===6&&this.endOffset===14?[new DOMRect(32,138,70,18)]:[];}});
+ try{
+   fireEvent.click(el,{clientX:250,clientY:210});await screen.findByTestId('word-panel');
+   expect(JSON.parse(view.container.querySelector('[data-lookup-geometry]')!.getAttribute('data-lookup-geometry')!)).toEqual({left:32,top:138,right:102,bottom:156});
+ }finally{
+   sel.removeAllRanges();
+   if(previous)Object.defineProperty(Range.prototype,'getClientRects',previous);else Reflect.deleteProperty(Range.prototype,'getClientRects');
+ }
 });

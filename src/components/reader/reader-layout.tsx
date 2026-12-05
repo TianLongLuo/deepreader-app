@@ -2,7 +2,7 @@
 import {watchReaderViewport} from './reader-viewport-resize';
 import {createSemanticHover} from './semantic-hover';
 import { viewportAnchor, type StudyAnchor } from './floating-study-layout';
-import {createAnchorHandle,wordLookupBounds,type AnchorHandle} from './selection-anchor';
+import {createAnchorHandle,wordLookupAnchor,type AnchorHandle} from './selection-anchor';
 import {originalText,originalRange,projectionFor,projectedRanges,readOriginalSelection} from './original-text';
 import {collectMeaningSources,sourceRange,type MeaningTextSource} from './meaning-text-source';
 import {findEpubSourceElement,occurrenceId,type Occurrence} from './source-position';
@@ -1504,10 +1504,12 @@ export default function ReaderLayout({
         // With analysis off the text scroller owns quotes, not a trailing click.
         return;
       }
-      const word = wordAtPoint(event.currentTarget.ownerDocument,event.clientX,event.clientY,event.currentTarget);
-      if (selected || word) {
+      const hit=selected?null:wordAtPoint(event.currentTarget.ownerDocument,event.clientX,event.clientY,event.currentTarget);
+      const lookupRange=selected?range:hit?.originalRange,lookupWord=selected||hit?.word;
+      if (lookupWord&&lookupRange) {
         const index=pdfTextState.paragraphs.indexOf(paragraph);
-        openWord(selected || word!.word,getPdfSelectionKey(document.id,paragraph.id),paragraph.text,event.clientX,pdfTextState.paragraphs[index-1]?.text,pdfTextState.paragraphs[index+1]?.text,viewportAnchor(event.currentTarget.getBoundingClientRect()),createAnchorHandle(event.currentTarget,word?.range,undefined,word?wordLookupBounds('PDF',flowRef.current):'paragraph'));
+        const {anchor,anchorHandle}=wordLookupAnchor(event.currentTarget,lookupRange,{x:event.clientX,y:event.clientY});
+        openWord(lookupWord,getPdfSelectionKey(document.id,paragraph.id),paragraph.text,anchor?.left??event.clientX,pdfTextState.paragraphs[index-1]?.text,pdfTextState.paragraphs[index+1]?.text,anchor,anchorHandle);
         return;
       }
       openPdfParagraph(paragraph, event.currentTarget);
@@ -1636,9 +1638,9 @@ export default function ReaderLayout({
         requestReaderChrome('hide');
         if(flipModeRef.current){if(hit&&readyRef.current){const occurrence=occurrenceFrom(hit.originalRange,contents);if(occurrence)flipRef.current?.click(occurrence);}return;}
         if(hit){
-          const frame=(contents.window.frameElement as Element|null)?.getBoundingClientRect();
           const wordCfi=contents.cfiFromRange(hit.originalRange);
-          openWord(hit.word,wordCfi,sourceText(element),event.clientX+(frame?.left||0),sourceText(element.previousElementSibling),sourceText(element.nextElementSibling),viewportAnchor(element.getBoundingClientRect(),frame),createAnchorHandle(element,hit.originalRange,()=>findEpubSourceElement(epubContentsRef.current,wordCfi),wordLookupBounds('EPUB',flowRef.current)));
+          const {anchor,anchorHandle}=wordLookupAnchor(element,hit.originalRange,{x:event.clientX,y:event.clientY},()=>findEpubSourceElement(epubContentsRef.current,wordCfi));
+          openWord(hit.word,wordCfi,sourceText(element),anchor?.left??event.clientX,sourceText(element.previousElementSibling),sourceText(element.nextElementSibling),anchor,anchorHandle);
           return;
         }
         handleParagraphClick(element, contents);
@@ -2092,7 +2094,7 @@ export default function ReaderLayout({
         own(installFlipEvents(contents.document,contents));
         if(!fixedLayout)contents.addStylesheetCss('p,li,blockquote{overflow-wrap:anywhere;}','reader-flip-wrap');
         const down=()=>{delete contents.document.documentElement.dataset.readerSelectionConsumed;clearUnderlineAnnotations();};
-        const up=()=>{
+        const up=(event:MouseEvent)=>{
           if(flipModeRef.current)return;
           const selected=contents.window.getSelection();const text=selected?.rangeCount?readOriginalSelection(selected.getRangeAt(0)).trim():'';if(!text||!selected?.rangeCount||restore.phase()!=='ready')return;
           contents.document.documentElement.dataset.readerSelectionConsumed='true';
@@ -2105,8 +2107,9 @@ export default function ReaderLayout({
             }
             return;
           }
-          const rect=range.getBoundingClientRect(),frame=contents.window.frameElement?.getBoundingClientRect(),cfi=contents.cfiFromRange(originalRange(range));
-          openWord(text,cfi,sourceText(block)||sourceText(parent),rect.left+(frame?.left||0),sourceText(block?.previousElementSibling),sourceText(block?.nextElementSibling),viewportAnchor(block?.getBoundingClientRect()??rect,frame),block?createAnchorHandle(block,range,()=>findEpubSourceElement(epubContentsRef.current,cfi),wordLookupBounds('EPUB',flowRef.current)):undefined);
+          const cfi=contents.cfiFromRange(originalRange(range));
+          const {anchor,anchorHandle}=wordLookupAnchor(block??(parent as HTMLElement|null)??contents.document.body,range,{x:event.clientX,y:event.clientY},()=>findEpubSourceElement(epubContentsRef.current,cfi));
+          openWord(text,cfi,sourceText(block)||sourceText(parent),anchor?.left??event.clientX,sourceText(block?.previousElementSibling),sourceText(block?.nextElementSibling),anchor,anchorHandle);
         };
         contents.document.addEventListener('pointerdown',down,true);contents.document.addEventListener('mouseup',up);
         own(()=>contents.document.removeEventListener('pointerdown',down,true));own(()=>contents.document.removeEventListener('mouseup',up));

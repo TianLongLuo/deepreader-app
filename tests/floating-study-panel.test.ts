@@ -30,17 +30,46 @@ it('prefers a usable nonoverlapping rectangle to a larger unusable narrow one',(
  expect(panel.crowded).not.toBe(true);expect(intersects(panel,anchor)).toBe(false);expect(panel.width).toBe(620);expect(panel.height).toBe(226);
 });
 
-it('aligns with the clicked word instead of the top window edge',()=>{
- const p=floatingPanelLayout(1400,900,{width:360,height:400},'right',{left:500,right:550,top:350,bottom:375});
- expect(p.left).toBe(562);expect(p.top).toBe(350);
+const wordMode={flow:'paginated',kind:'word'} as const;
+const verticalWord={flow:'vertical',kind:'word'} as const;
+const requested={width:360,height:340};
+it.each([wordMode,verticalWord])('places a lookup just under the selected word in $flow reading, independently of the requested side',mode=>{
+ const a={left:523,right:567,top:312,bottom:336};
+ for(const side of ['left','right'] as const){
+  const p=floatingPanelLayout(1400,900,requested,side,a,mode);
+  expect(p.left).toBe(a.left);expect(p.top).toBe(a.bottom+12);
+  expect(p.width).toBe(requested.width);expect(intersects(p,a)).toBe(false);
+ }
 });
-it('uses a compact phone bottom card in vertical flow without covering the clicked line',()=>{
- const anchor={left:24,right:366,top:230,bottom:265};
- const p=floatingPanelLayout(390,650,{width:600,height:700},'right',anchor,{flow:'vertical',kind:'word'});
- expect(p.height).toBeLessThanOrEqual(260);expect(p.top+p.height).toBe(638);expect(intersects(p,anchor)).toBe(false);
+it.each([wordMode,verticalWord])('flips above and towards the left for a word at the bottom right in $flow reading',mode=>{
+ const a={left:1125,right:1168,top:743,bottom:765};
+ const p=floatingPanelLayout(1200,800,requested,'right',a,mode);
+ expect(p.left+p.width).toBe(a.right);expect(p.top+p.height).toBe(a.top-12);
+ expect(p.top).toBeGreaterThanOrEqual(12);expect(intersects(p,a)).toBe(false);
 });
-it('keeps a full-width vertical reading line clear even when there is little paragraph whitespace',()=>{
- const anchor={left:80,right:1120,top:300,bottom:350};
- const p=floatingPanelLayout(1200,800,{width:440,height:600},'left',anchor,{flow:'vertical',kind:'word'});
- expect(intersects(p,anchor)).toBe(false);expect(p.height).toBeLessThanOrEqual(360);expect(p.top-anchor.bottom).toBeGreaterThanOrEqual(20);
+it.each([wordMode,verticalWord])('anchors a phone lookup to the word instead of the bottom of the screen in $flow reading',mode=>{
+ const a={left:32,right:76,top:64,bottom:86};
+ const p=floatingPanelLayout(390,720,{width:600,height:700},'right',a,mode);
+ expect(p.top).toBe(98);expect(p.left).toBeGreaterThanOrEqual(12);
+ expect(p.left).toBeLessThanOrEqual(a.right);expect(p.left+p.width).toBeLessThanOrEqual(378);
+ expect(p.height).toBeLessThanOrEqual(300);expect(intersects(p,a)).toBe(false);
+});
+it('shrinks the card into the larger vertical gap rather than obscuring its word',()=>{
+ const a={left:174,right:218,top:178,bottom:206};
+ const p=floatingPanelLayout(400,398,{width:600,height:700},'left',a,wordMode);
+ expect(p.top).toBe(218);expect(p.top+p.height).toBeLessThanOrEqual(386);
+ expect(p.height).toBeGreaterThan(115);expect(intersects(p,a)).toBe(false);
+});
+it('uses adjacent side space for a very short viewport when a vertical card could show only its header',()=>{
+ const a={left:250,right:300,top:52,bottom:78};
+ const p=floatingPanelLayout(980,146,requested,'right',a,wordMode);
+ expect(p.left).toBe(a.right+12);expect(p.height).toBe(122);
+ expect(p.top).toBe(12);expect(intersects(p,a)).toBe(false);
+});
+it('keeps an unmeasured or offscreen lookup inside the current reader',()=>{
+ for(const a of [undefined,{left:-100,right:-5,top:100,bottom:125}]){
+  const p=floatingPanelLayout(480,500,{width:NaN,height:Infinity},'right',a,verticalWord);
+  expect(p.left).toBeGreaterThanOrEqual(0);expect(p.top).toBeGreaterThanOrEqual(0);
+  expect(p.left+p.width).toBeLessThanOrEqual(480);expect(p.top+p.height).toBeLessThanOrEqual(500);
+ }
 });
