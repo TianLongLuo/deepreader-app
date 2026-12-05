@@ -185,3 +185,6 @@ sudo bash scripts/deploy/deepreader-reader-release.sh NEW_SHA EXPECTED_OLD_SHA
 失败自动恢复旧代码和旧 `.next`，启动 web，保留原始失败状态并报告回滚二次失败。**不会把备份数据库覆盖回线上，也不恢复/覆盖用户上传**。构建失败期间 worker 的新写入仍保留；SQLite 快照仅供单独人工灾难恢复。成功必须含 `__READER_MODES_RELEASE_SUCCESS__`，并检查 HTTPS 登录200、新/旧保护 API401、新静态资源200、web稳定、worker原状态、数据库 quick/FK及原配置校验。
 
 Chrome OrcaTerm 操作只在用户明确选中的终端标签进行。完成后关闭 View → Developer → Allow JavaScript from Apple Events；此开关状态要实际确认或由用户关闭，不默认声称已关闭。
+
+### 独立笔记
+私人笔记使用独立文件 `storage/personal-notes.sqlite`；正式环境请把该文件与主库分别纳入 SQLite 在线备份，不要只复制主库或只复制活跃 SQLite 文件。web 与现有 deepreader-worker 必须使用同一工作目录及持久化卷，可用 `PERSONAL_NOTES_DB_PATH` 配置共享文件的绝对路径。功能不要求给主库加表或重设 API Key。分类最多尝试三次；没有可用的 DeepSeek 不会影响正文保存、访问或导出。上下文不会出现在导出的 Markdown 里。

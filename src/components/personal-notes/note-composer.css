@@ -1,0 +1,17 @@
+.personal-note-composer{display:flex;flex:1;flex-direction:column;min-height:0;min-width:0;color:hsl(var(--foreground));background:hsl(var(--card));}
+.personal-note-actions,.personal-note-save-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;}
+.personal-note-actions{padding:8px 16px 2px;}
+.personal-note-composer button{min-height:44px;cursor:pointer;}
+.personal-note-composer button:disabled{cursor:default;opacity:.55;}
+.personal-note-composer button:focus-visible,.personal-note-composer summary:focus-visible,.personal-note-writing textarea:focus-visible{outline:2px solid hsl(var(--ring));outline-offset:2px;}
+.personal-note-new,.personal-note-quote{display:inline-flex;align-items:center;justify-content:center;gap:5px;color:hsl(var(--primary));font-size:.88rem;font-weight:600;}
+.personal-note-writing{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;padding:6px 16px 12px;overflow-y:auto;overscroll-behavior:contain;}
+.personal-note-writing textarea{flex:1;display:block;width:100%;min-height:5rem;border:0;border-radius:3px;background:transparent;color:inherit;resize:none;font:inherit;font-size:max(16px,1rem);line-height:1.65;padding:5px 3px;overscroll-behavior:contain;}
+.personal-note-context,.personal-note-save-row span{font-size:.78rem;line-height:1.5;color:hsl(var(--muted-foreground));}
+.personal-note-bottom{padding:6px 16px max(8px,env(safe-area-inset-bottom));border-top:1px solid hsl(var(--border));}
+.personal-note-save{background:hsl(var(--primary));color:hsl(var(--primary-foreground));font-size:.88rem;font-weight:600;border-radius:9px;padding:0 14px;}
+.personal-note-save-row span{flex:1 1 64px;}
+.personal-note-error,.personal-note-alternates{font-size:.86rem;line-height:1.45;overflow-wrap:anywhere;}
+.personal-note-error{padding:7px 0;color:hsl(var(--destructive));}
+.personal-note-error button,.personal-note-alternates button{display:block;color:hsl(var(--primary));text-decoration:underline;}
+.book-notebook[hidden]{display:none;}

@@ -68,7 +68,8 @@ import { formatPdfPageLocation, parsePdfPageLocation, pdfPageProgress, pdfParagr
 import { createProgressSync, type ReadingProgressSnapshot } from './progress-sync';
 import WordLookupContent from './word-lookup-content';
 import ReaderUtilities from './reader-utilities';
-import ReaderNotebook from './reader-notebook';
+import PersonalNotebookPanel from './personal-notebook-panel';
+import {visibleNoteContext} from './visible-note-context';
 import ReadingTools, { readingRequest, type ReadingEntry, type ReadingSelection } from './reading-tools';
 import type { ParagraphExplanationOutput } from '@/types/explanation';
 import { getActionAnnotationStyle } from './action-annotation-style';
@@ -988,6 +989,7 @@ export default function ReaderLayout({
   initialSections?: unknown[];
   onQAReady?:(api:ReaderModeQA)=>void;
   currentUser: {
+    workspaceId?: string | null;
     id: string;
     email: string;
   };
@@ -2621,7 +2623,8 @@ export default function ReaderLayout({
 
       <div className="sr-only" aria-live="polite">{semanticFlip.lastChange&&<><span lang={sourceLanguage}>{semanticFlip.lastChange.original}</span>{' → '}<span lang={flipDomain.targetLanguage}>{semanticFlip.lastChange.replacement}</span></>}</div>
       <style>{'::highlight(reader-hover-word){background-color:#c7dfff;color:#12243b;}'}</style>
-      <ReaderNotebook key={currentUser.id+':'+document.id} documentId={document.id} userId={currentUser.id} title={document.title} open={notebookOpen} quote={toolSelection?.text}
+      <PersonalNotebookPanel key={JSON.stringify([currentUser.workspaceId,currentUser.id])} ownerKey={JSON.stringify([currentUser.workspaceId,currentUser.id])} userId={currentUser.id} open={notebookOpen}
+        getContext={()=>visibleNoteContext(containerRef.current,document.fileType==='EPUB'?'epub':pdfViewMode==='text'?'pdf-text':'pdf-original',currentPdfPage)} quote={toolSelection?.text}
         onClose={()=>{setNotebookOpen(false);requestReaderChrome('show');requestAnimationFrame(()=>containerRef.current?.querySelector<HTMLButtonElement>('[aria-controls="reader-notebook"]')?.focus({preventScroll:true}));}}/>
       {<ReaderUtilities open={utilityOpen} onClose={()=>setUtilityOpen(false)}><ReadingTools paragraphAnalysis={supportsGroups?{checked:readingPreferences.preferences.paragraphAnalysis,paused:effectiveFlip,onChange:readingPreferences.setParagraphAnalysis}:undefined} initialTab={utilityTab} documentId={document.id} selection={toolSelection} open={utilityOpen} embedded onOpen={()=>{setShowDetailed(false);setToolsOpen(true);}} onClose={()=>setUtilityOpen(false)} entries={entries} onSave={saveReadingEntry}
         onDelete={async id=>{await readingRequest('/api/documents/'+document.id+'/reading?entryId='+encodeURIComponent(id),{method:'DELETE'});setEntries(items=>items.filter(item=>item.id!==id));}}

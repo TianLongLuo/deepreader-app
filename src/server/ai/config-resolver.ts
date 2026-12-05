@@ -81,14 +81,24 @@ export class AIConfigResolver {
    */
   async resolve(
     workspaceId: string,
-    actorEmail?: string | null
+    actorEmail?: string | null,
+    scope?: { privateNoteAuthor: string },
   ): Promise<ResolvedAIConfig> {
+    const privateNote = !!scope;
+    const adminEmail = privateNote
+      ? process.env.ADMIN_EMAIL?.trim().toLowerCase() || PRIMARY_ADMIN_EMAIL
+      : PRIMARY_ADMIN_EMAIL;
     const [workspaceConfig, activeTemplate, appConfig, aiAccess, adminWorkspaceConfig] =
       await Promise.all([
         prisma.aIProviderConfig.findFirst({
           where: {
             workspaceId,
             isEnabled: true,
+            // The legacy "personal" key is workspace-scoped. Never send private
+            // notes using another member's settings from a shared workspace.
+            ...(scope ? { workspace: { members: {
+              some: { userId: scope.privateNoteAuthor }, every: { userId: scope.privateNoteAuthor },
+            } } } : {}),
           },
           orderBy: [{ isDefault: 'desc' }, { priority: 'asc' }],
         }),
@@ -103,9 +113,13 @@ export class AIConfigResolver {
         appConfigService.getUserAIAccess(actorEmail),
         prisma.user
           .findUnique({
-            where: { email: PRIMARY_ADMIN_EMAIL },
+            where: { email: adminEmail, ...(privateNote ? { role: 'ADMIN' } : {}) },
             select: {
               workspaceMembers: {
+                // A privately shared fallback must belong to the designated administrator.
+                ...(privateNote ? { where: { role: 'OWNER', workspace: {
+                  members: { every: { user: { email: adminEmail } } },
+                } } } : {}),
                 orderBy: [{ createdAt: 'asc' }],
                 take: 1,
                 select: {
@@ -166,7 +180,8 @@ export class AIConfigResolver {
         (appConfig.shareGlobalDeepSeekWithUsers || aiAccess.isPrimaryAdmin))
     );
     const canUseAdminFallback = Boolean(
-      !prefersPersonalConfig && appConfig.shareGlobalDeepSeekWithUsers && adminWorkspaceConfig
+      !prefersPersonalConfig && (!privateNote || appConfig.globalAiProvider === 'deepseek') &&
+      appConfig.shareGlobalDeepSeekWithUsers && adminWorkspaceConfig
     );
 
     if (shouldForceGlobalConfig) {

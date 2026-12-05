@@ -1,0 +1,18 @@
+import {beforeEach,expect,it,vi} from 'vitest';
+const m=vi.hoisted(()=>({auth:vi.fn(),save:vi.fn(),list:vi.fn(),get:vi.fn(),exp:vi.fn()}));
+vi.mock('@/server/reading/http',()=>({readingUser:m.auth}));
+vi.mock('@/server/personal-notes/store',()=>({saveNote:m.save,listNotes:m.list,getNote:m.get,exportNotes:m.exp,NotesError:class extends Error{}}));
+import {GET,POST} from '@/app/api/notes/route';
+import {GET as getOne} from '@/app/api/notes/[id]/route';
+import {GET as download} from '@/app/api/notes/export-markdown/route';
+const scope={id:'author',workspaceId:'space'};
+const id='927ae217-f520-4a44-9a0b-2860c7434db1';
+const note={id,body:'我的结论\n\n- 下一步',revision:1,category:'观点',status:'classified',createdAt:'2026-12-05T00:00:00.000Z',updatedAt:'2026-12-05T00:00:00.000Z'};
+const base='https://example.test/api/notes';
+const post=(body:unknown)=>new Request(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+beforeEach(()=>{vi.resetAllMocks();m.auth.mockResolvedValue(scope)});
+it('authenticates before querying, even for exports',async()=>{m.auth.mockRejectedValue(new Error('Authentication required'));for(const fn of [GET,download])expect((await fn(new Request(base))).status).toBe(401);expect(m.list).not.toBeCalled();expect(m.exp).not.toBeCalled()});
+it('filters only within the signed-in owner and exports all matches, not just the page',async()=>{m.list.mockResolvedValue({total:1,notes:[note],categories:['观点']});m.exp.mockResolvedValue([{...note,context:'PRIVATE_TEMP_EXCERPT',userId:'PRIVATE_OWNER_ID'}]);const req=new Request(base+'?q=%E7%BB%93&category=观点&status=classified&offset=30&limit=15');expect((await GET(req)).status).toBe(200);expect(m.list).toBeCalledWith(scope,{q:'结',category:'观点',status:'classified',offset:30,limit:15});const file=await download(req);expect(m.exp).toBeCalledWith(scope,{q:'结',category:'观点',status:'classified'});expect(file.headers.get('content-type')).toContain('text/markdown');expect(file.headers.get('cache-control')).toContain('no-store');const text=await file.text();expect(text).toContain(note.body);expect(text).toContain(note.category);expect(text).not.toMatch(/PRIVATE_TEMP_EXCERPT|PRIVATE_OWNER_ID/)});
+it('returns explicit empty exports and rejects invalid filters',async()=>{m.exp.mockResolvedValue([]);expect((await download(new Request(base))).status).toBe(204);expect((await GET(new Request(base+'?status=x'))).status).toBe(400)});
+it('accepts only body, revision, id and bounded optional context; returns no accepted note for invalid data',async()=>{const input={id,body:'想法',revision:0,context:'两行上下文'};m.save.mockResolvedValue(note);expect((await POST(post(input))).status).toBe(200);expect(m.save).toBeCalledWith(scope,input);for(const extra of [{documentId:'book'},{userId:'x'},{context:'字'.repeat(2001)},{body:'  '}])expect((await POST(post({...input,...extra}))).status).toBe(400);expect(m.save).toBeCalledTimes(1)});
+it('returns 404 for absent or inaccessible notes',async()=>{m.get.mockResolvedValue(null);expect((await getOne(new Request(base),{params:Promise.resolve({id})})).status).toBe(404);expect(m.get).toBeCalledWith(scope,id)});

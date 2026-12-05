@@ -1,0 +1,5 @@
+# Independent reading notes
+- [ ] A physically separate SQLite file under persistent storage. Owner + workspace scope, UUID per note, optimistic revision, no book ID/title/locator. Old notebook/annotations stay intact and exportable.
+- [ ] POST /api/notes saves the author's text and short visible-page excerpt (only temporary job input) independently of classification. Per-user configured DeepSeek, bounded durable queue, retries, stale versions ignored, terminal cleanup. No other provider fallback.
+- [ ] Reader sidebar: simple editor, capture current visible text, locally recover drafts, explicit new note not triggered by navigation. Dashboard /notes: private collection, search/filter by category + state, compose/read, download filtered/all UTF-8 Markdown.
+- [ ] Synthetic multi-user tests, viewport/context, drafts/error recovery, classifier retry, Markdown, auth, production build and browser checks. Compare remote release revision, release DeepReader only, verify service and protected endpoints; retain existing databases/configuration.

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Book, Settings, LogOut, Upload } from 'lucide-react';
+import { Book, Settings, LogOut, NotebookPen } from 'lucide-react';
 import { getCurrentUser } from '@/lib/auth';
 import { appConfigService } from '@/server/app-config/app-config.service';
 
@@ -12,6 +12,7 @@ export default async function Sidebar() {
       <Link href="/documents" className="mb-8 flex items-center gap-2 px-3 text-lg font-semibold tracking-tight"><Book className="h-5 w-5 text-primary"/>DeepReader</Link>
       <nav className="flex-1 space-y-1" aria-label="主导航">
         <Link href="/documents" className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-muted"><Book className="h-4 w-4"/>书库</Link>
+        <Link href="/notes" className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-muted"><NotebookPen className="h-4 w-4"/>我的笔记</Link>
         <Link href="/study" className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-muted"><Book className="h-4 w-4"/>学习</Link>
       </nav>
       <nav className="space-y-1 border-t border-border pt-3" aria-label="账户与设置">

@@ -20,6 +20,7 @@ export default function ReaderWrapper({
   };
   initialSections?: unknown[];
   currentUser: {
+    workspaceId?: string | null;
     id: string;
     email: string;
   };

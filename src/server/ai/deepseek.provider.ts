@@ -24,6 +24,25 @@ class DeepSeekHttpError extends Error {
   }
 }
 
+/** The upstream is untrusted even when its Content-Length is missing or incorrect. */
+async function boundedPrivateResponse(response: Response): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('Empty response');
+  const decoder = new TextDecoder();
+  let text = '', size = 0;
+  try {
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) return text + decoder.decode();
+      if ((size += value.byteLength) > 16_384) {
+        void reader.cancel().catch(() => {});
+        throw new Error('Oversized response');
+      }
+      text += decoder.decode(value, {stream: true});
+    }
+  } finally { reader.releaseLock(); }
+}
+
 interface DeepSeekConfig {
   baseUrl: string;
   apiKey: string;
@@ -172,8 +191,13 @@ export class DeepSeekProvider implements AIProviderInterface {
     }
   }
 
+  /** One bounded, non-redirecting request without the diagnostic/retry path in complete(). */
+  async completePrivateJson(request: AICompletionRequest): Promise<string> {
+    return (await this.callApi(request, true)).content;
+  }
+
   private async callApi(
-    request: AICompletionRequest
+    request: AICompletionRequest, privateJson = false,
   ): Promise<Omit<AICompletionResponse, 'latencyMs' | 'provider'>> {
     const url = `${this.config.baseUrl.replace(/\/$/, '')}/chat/completions`;
     const model = resolveDeepSeekModel(this.config.model);
@@ -191,6 +215,7 @@ export class DeepSeekProvider implements AIProviderInterface {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${this.config.apiKey}`,
         },
+        ...(privateJson ? {redirect: 'error' as const, cache: 'no-store' as const} : {}),
         body: JSON.stringify(this.buildPayload(request, false)),
         signal: request.signal ? AbortSignal.any([controller.signal, request.signal]) : controller.signal,
       });
@@ -200,7 +225,7 @@ export class DeepSeekProvider implements AIProviderInterface {
         throw new DeepSeekHttpError(response.status);
       }
 
-      const responseText = await response.text();
+      const responseText = privateJson ? await boundedPrivateResponse(response) : await response.text();
       const contentType = response.headers.get('content-type') || '';
 
       if (!contentType.toLowerCase().includes('application/json')) {

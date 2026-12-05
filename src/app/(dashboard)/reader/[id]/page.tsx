@@ -18,6 +18,7 @@ export default async function ReaderPage({ params }: { params: Promise<{ id: str
       initialSections={sections}
       currentUser={{
         id: user.id,
+        workspaceId: user.workspaceId,
         email: user.email,
       }}
     />
