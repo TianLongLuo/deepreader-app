@@ -27,10 +27,10 @@ export function installCompactEpubPresentation(doc:Document,viewport:Window,flow
 
 // Size the reader stage, not the chapter DOM: epub.js owns iframe width and column geometry.
 // These measures include the publication's own margins; narrow viewports always retain their available width.
-const measures = {narrow:640,comfortable:784,wide:960} as const;
-export function bookSingleMeasure(width:BookPageWidth):string {return measures[width]+'px';}
+export const bookMeasurePixels = {narrow:640,comfortable:784,wide:960} as const;
+export function bookSingleMeasure(width:BookPageWidth):string {return bookMeasurePixels[width]+'px';}
 export function bookReaderGutter(width:BookPageWidth,spread:ReadingSpread,flow:ReadingFlow):string{
- const measure=flow==='vertical'||spread==='single'?bookSingleMeasure(width):2*measures[width]+'px';
+ const measure=flow==='vertical'||spread==='single'?bookSingleMeasure(width):2*bookMeasurePixels[width]+'px';
  return 'max('+epubReaderGutter+', calc((100% - '+measure+') / 2))';
 }
 export function bookFontFamily(font:BookFont):string{

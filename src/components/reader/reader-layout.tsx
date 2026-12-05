@@ -1,4 +1,6 @@
 'use client';
+import {companionSpread,chapterCompanionCss,setCompanionScale} from './notebook-spread';
+import {NOTEBOOK_RESIZE_START,NOTEBOOK_RESIZE_COMMIT} from './notebook-resize-grip';
 import {watchReaderViewport} from './reader-viewport-resize';
 import {createSemanticHover} from './semantic-hover';
 import { viewportAnchor, type StudyAnchor } from './floating-study-layout';
@@ -28,13 +30,14 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
 import { ReactReader, ReactReaderStyle } from 'react-reader';
 import {ReaderEdgeNavigation} from './reader-edge-navigation';
 import {epubReaderGutter,compactEpubCss,installCompactEpubPresentation} from './epub-reader-presentation';
-import {readingFlowOptions,anchorScrollDelta,readingWindowGeometry,moveReadingScreen,type ReadingFlow,type ContinuousManagerPort} from './reading-flow';
+import {paginatedSpreadThreshold,readingFlowOptions,anchorScrollDelta,readingWindowGeometry,moveReadingScreen,type ReadingFlow,type ContinuousManagerPort} from './reading-flow';
 import {installContinuousScrollSync} from './reading-flow';
 import {useReadingPreferences} from './reading-preferences';
 import {useLookupPronunciation} from './use-lookup-pronunciation';
@@ -60,7 +63,7 @@ import {installBookSurfaceInput,markBookWhitespace,paragraphHandleHit,paperBlank
 import {bookReaderGutter,bookFontFamily,bookSingleMeasure,bookTypographyCss} from './epub-reader-presentation';
 import MeaningGroupControl from './meaning-group-control';
 import {useMeaningGroupReading} from '@/hooks/use-meaning-group-reading';
-import { formatPdfPageLocation, parsePdfPageLocation, pdfPageProgress } from './pdf-location';
+import { formatPdfPageLocation, parsePdfPageLocation, pdfPageProgress, pdfParagraphDistance } from './pdf-location';
 import { createProgressSync, type ReadingProgressSnapshot } from './progress-sync';
 import WordLookupContent from './word-lookup-content';
 import ReaderUtilities from './reader-utilities';
@@ -231,7 +234,7 @@ type RenditionLike = {
 };
 
 type EngineView=Omit<LoadedViewPort,'document'> & {contents:SessionContents & {resizeCheck():void};iframe?:HTMLIFrameElement;size(width:number,height:number):void};
-type PinnedEngine={started?:Promise<unknown>;manager?:Omit<ContinuousManagerPort,'check'|'update'> & {_stageSize?:{width:number;height:number};updateLayout?:()=>void;check?:ContinuousManagerPort['check'];update?:ContinuousManagerPort['update'];layout?:{delta?:number}};
+type PinnedEngine={started?:Promise<unknown>;manager?:Omit<ContinuousManagerPort,'check'|'update'> & {_stageSize?:{width:number;height:number};updateLayout?:()=>void;check?:ContinuousManagerPort['check'];update?:ContinuousManagerPort['update'];layout?:{delta?:number;spread?:(mode:'auto',min:number)=>void}};
  views():EngineView[]|{all():EngineView[]};reportLocation():unknown;
  on(name:string,fn:(value:unknown)=>void):void;off(name:string,fn:(value:unknown)=>void):void;
  hooks:{content:{register(fn:(contents:SessionContents)=>void):void;deregister(fn:(contents:SessionContents)=>void):void}}};
@@ -1532,7 +1535,7 @@ export default function ReaderLayout({
       return null;
     }
 
-    const readingTop = (container.querySelector('[data-pdf-text-scroll]') ?? container).getBoundingClientRect().top;
+    const viewport = (container.querySelector('[data-pdf-text-scroll]') ?? container).getBoundingClientRect();
     const paragraphElements = Array.from(
       container.querySelectorAll<HTMLElement>('[data-pdf-selection-key]')
     );
@@ -1541,7 +1544,8 @@ export default function ReaderLayout({
       distance: number;
     } | null>((best, element) => {
       const rect = element.getBoundingClientRect();
-      const distance = Math.abs(rect.top - readingTop - 24);
+      const distance = pdfParagraphDistance(rect, viewport);
+      if (distance === null) return best;
 
       if (!best || distance < best.distance) {
         return { element, distance };
@@ -1822,6 +1826,50 @@ export default function ReaderLayout({
     [applyExplanationAnnotations, document.fileType, selectedParagraph?.key]
   );
 
+  const fitPreference=useRef({paper,flow,fixedLayout});
+  fitPreference.current={paper,flow,fixedLayout};
+  const companionScale=useRef(1);
+  const syncSpreadPaper=useCallback(()=>{
+    const root=containerRef.current,surface=bookSurfaceRef.current,host=surface?.parentElement;
+    if(!root||!surface||!host)return;
+    const {paper,flow,fixedLayout}=fitPreference.current;
+    const note=root.querySelector<HTMLElement>('#reader-notebook');
+    const width=host.clientWidth,full=width+(note?.offsetWidth??0);
+    const fit=note&&root.dataset.bookNotebookOpen==='true'&&!fixedLayout&&flow==='paginated'
+      ?companionSpread(full,width,window.innerWidth,paper.pageWidth,paper.spread):null;
+    const scale=fit?.scale??1;
+    const manager=(renditionRef.current as unknown as PinnedEngine|null)?.manager;
+    if(!fixedLayout&&flow==='paginated'&&paper.spread!=='single')manager?.layout?.spread?.('auto',fit?1:paginatedSpreadThreshold(paper.spread));
+    if(fit){
+      host.style.setProperty('--companion-gutter',fit.gutter+'px');
+      // Keep the two printed pages at their original aspect ratio. The toolbar,
+      // text editor, and dictionary stay at the user's normal interface size.
+      const height=(host.clientHeight-42)*scale+42;
+      surface.style.height=height+'px';surface.style.top=Math.max(0,(host.clientHeight-height)/2)+'px';
+    }else{host.style.removeProperty('--companion-gutter');surface.style.removeProperty('height');surface.style.removeProperty('top');}
+    companionScale.current=scale;
+    for(const content of epubContentsRef.current)setCompanionScale(content.document,scale);
+  },[]);
+  useLayoutEffect(()=>{syncSpreadPaper();},[notebookOpen,paper,flow,fixedLayout,syncSpreadPaper]);
+  useEffect(()=>{
+    const root=containerRef.current;if(!root)return;
+    let offPreview:(()=>void)|null=null;
+    const begin=()=>{
+      const surface=bookSurfaceRef.current,host=surface?.parentElement;
+      if(!surface||!host||root.dataset.notebookResizing===undefined||companionScale.current===1)return;
+      offPreview?.();const width=surface.offsetWidth;if(!width)return;
+      const top=surface.offsetTop,height=surface.offsetHeight;
+      surface.style.width=width+'px';surface.style.transformOrigin='0 0';
+      const move=()=>{const scale=host.clientWidth/width;
+        surface.style.transform='scale('+scale+')';surface.style.top=(host.clientHeight-height*scale)/2+'px';};
+      const observer=new ResizeObserver(move);observer.observe(host);
+      offPreview=()=>{observer.disconnect();surface.style.removeProperty('width');surface.style.removeProperty('transform');surface.style.removeProperty('transform-origin');surface.style.top=top+'px';offPreview=null;};
+    };
+    const end=()=>{offPreview?.();syncSpreadPaper();};
+    root.addEventListener(NOTEBOOK_RESIZE_START,begin);root.addEventListener(NOTEBOOK_RESIZE_COMMIT,end);
+    return ()=>{root.removeEventListener(NOTEBOOK_RESIZE_START,begin);root.removeEventListener(NOTEBOOK_RESIZE_COMMIT,end);offPreview?.();};
+  },[syncSpreadPaper]);
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container) {
@@ -1830,7 +1878,7 @@ export default function ReaderLayout({
 
     return watchReaderViewport({
       root:container, paper:container.querySelector<HTMLElement>('[data-reading-body]') ?? container,
-      onSize:()=>setViewportFrame({width:container.clientWidth,height:container.clientHeight}),
+      onSize:()=>{syncSpreadPaper();setViewportFrame({width:container.clientWidth,height:container.clientHeight});},
       readAnchor:()=>{
         const owner=sessionRef.current,attempt=restoreAttemptRef.current;
         const at=restore.phase()==='ready'?restore.lastConfirmed():restore.phase()==='restoring'&&attempt?.reason==='resize'?attempt.anchor:null;
@@ -2087,7 +2135,7 @@ export default function ReaderLayout({
       onScroll:()=>{notifyGeometry();if(!useReaderStore.getState().studyPinned){setToolsOpen(false);setShowDetailed(false);closeExplanationPanel();}},
       onContents:contents=>{
         const owned:Array<()=>void>=[],own=(off:()=>void)=>owned.push(off);notifyGeometry();epubContentsRef.current=[...epubContentsRef.current.filter(c=>c.document!==contents.document),contents];
-        if(!fixedLayout)contents.addStylesheetCss(bookTypographyCss(typographyRef.current),'reader-typography');
+        if(!fixedLayout){contents.addStylesheetCss(bookTypographyCss(typographyRef.current),'reader-typography');contents.addStylesheetCss(chapterCompanionCss(contents.document),'reader-companion-spread');syncSpreadPaper();}
         own(bindSurfaceInput(contents.document,()=>contents.document.documentElement));
         if(!fixedLayout&&flowRef.current==='paginated')own(pageMotion.bind(contents.document));
         if(!fixedLayout){contents.addStylesheetCss(compactEpubCss,'reader-compact-prose');own(installCompactEpubPresentation(contents.document,window,flowRef.current));}
@@ -2382,7 +2430,10 @@ export default function ReaderLayout({
   },[entries]);
   useEffect(()=>{
     if(fixedLayout)return;
-    epubContentsRef.current.forEach(c=>c.addStylesheetCss(bookTypographyCss({bookFont,fontSize,lineHeight}),'reader-typography'));
+    epubContentsRef.current.forEach(c=>{
+      c.addStylesheetCss(bookTypographyCss({bookFont,fontSize,lineHeight}),'reader-typography');
+      c.addStylesheetCss(chapterCompanionCss(c.document),'reader-companion-spread');
+    });
     if(sessionRef.current&&readingLoadedRef.current){const anchor=restore.lastConfirmed();if(anchor)runRestoreRef.current(anchor,'typography');}
   },[fontSize,lineHeight,bookFont,fixedLayout,restore]);
 
@@ -2438,7 +2489,8 @@ export default function ReaderLayout({
     if(!notebookOpen){setUtilityOpen(false);setDrawerOpen(false);}
     setNotebookOpen(open=>!open);
   };
-  const gutter=fixedLayout?epubReaderGutter:bookReaderGutter(paper.pageWidth,paper.spread,flow);
+  const baseGutter=fixedLayout?epubReaderGutter:bookReaderGutter(paper.pageWidth,paper.spread,flow);
+  const gutter=notebookOpen&&!fixedLayout&&flow==='paginated'&&paper.spread!=='single'?'var(--companion-gutter, '+baseGutter+')':baseGutter;
   return (
     <div
       ref={containerRef}

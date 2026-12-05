@@ -44,3 +44,13 @@ test('opens the notebook without leaving a delayed restore to undo the next scro
  const off=watchReaderViewport({root,paper:root,measure:()=>[width,700],observe:(_el,cb)=>{notify=cb;return ()=>{};},readAnchor:()=>null,onSize:()=>{},reflow});
  width=740;notify();expect(reflow).toHaveBeenCalledOnce();off();
 });
+
+test('holds the pre-drag passage while the paper is resizing live and restores only at release',async()=>{
+ const root=document.createElement('div');let width=900,location='anchor',notify=()=>{};const reflow=vi.fn();
+ const off=watchReaderViewport({root,paper:root,measure:()=>[width,700],observe:(_el,cb)=>{notify=cb;return ()=>{};},readAnchor:()=>location,onSize:()=>{},reflow});
+ root.dispatchEvent(new Event('book-notebook-resize:start'));location='intermediate';
+ width=760;notify();await vi.advanceTimersByTimeAsync(350);width=620;notify();await vi.advanceTimersByTimeAsync(350);
+ expect(reflow).not.toHaveBeenCalled();
+ root.dispatchEvent(new Event('book-notebook-resize:commit'));notify();await vi.advanceTimersByTimeAsync(150);
+ expect(reflow.mock.calls).toEqual([['anchor']]);off();
+});

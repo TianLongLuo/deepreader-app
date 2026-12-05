@@ -22,3 +22,12 @@ export function pdfPageProgress(page: number, pageCount: number | null | undefin
   }
   return Math.min(100, Math.max(0, (page / pageCount) * 100));
 }
+
+type VerticalBounds = { top: number; bottom: number };
+
+/** Distance to the first line of reading, rather than to the start of a possibly very tall block. */
+export function pdfParagraphDistance(paragraph: VerticalBounds, viewport: VerticalBounds): number | null {
+  if (Math.min(paragraph.bottom, viewport.bottom) <= Math.max(paragraph.top, viewport.top)) return null;
+  const readingLine = Math.min(viewport.bottom, viewport.top + 24);
+  return Math.max(0, paragraph.top - readingLine, readingLine - paragraph.bottom);
+}

@@ -90,3 +90,15 @@ The real Next production bundle passed both constructor identities, Mapping=2 / 
 ## 单击查词窗口（2026-12-05）
 
 在本机合成书服务上运行 `scripts/qa/reader-word-popup.browser.mjs`。覆盖桌面鼠标与手机触摸、EPUB 分页与纵向、PDF 文字：点词时量取原词和浮窗的矩形，检查它们之间的间隙、向上避让、屏内边界；再查另一词验证未固定时跟随、固定时只更新释义。
+
+## 笔记分栏与基础功能
+
+仅使用本机测试服务、临时数据库与合成书籍；不要在生产站注册测试账号或写测试笔记。
+
+对于同一章混用裸文本、段落和相对字号标题的 EPUB，运行 `reader-unwrapped-spread.browser.mjs` 的 `runUnwrappedSpreadQA(page, base)`，核对三种字形同步缩放，并且关闭笔记后恢复原字号与原文定位。
+
+- **双页与分栏：** 在合成阅读服务运行 `reader-notebook-spread.browser.mjs` 的 `runNotebookSpreadQA` 和 `runDeepNotebookSpreadQA`。测量两栏原文的位置、字高和页面比例；翻到后文、拖动、翻页再返回、刷新、点书签后检查原句仍在。再运行 `reader-notebook-width.browser.mjs` 检查鼠标移动中两栏宽度已改变，而非仅显示一条辅助线，同时保留编辑选区。
+- **书签：** 构建应用后执行 `node --import tsx scripts/qa/reader-bookmarks.mjs`；它创建临时 SQLite、合成 EPUB/PDF 和本机 Next 实例。EPUB 验证 CFI 对应的正文确实在屏，PDF 原版验证物理页，文字版验证可见段落。
+- **笔记：** 指定独立本机应用的 `READER_QA_BASE` 后执行 `node scripts/qa/reader-note-persistence.mjs`。从保存到重开、从划线记录跳回原文，最后解压 Markdown ZIP 核对内容。
+- **查词：** `reader-lookup-basics.browser.mjs` 的 `runLookupBasicsQA(page, base, {scaledSpread:true})` 验证缩小后的实际字形与弹窗、触屏操作和 AI 离线保留词典。
+- **账户与本地词库：** `DEEPREADER_DISPOSABLE_QA=1 node scripts/qa/reader-basics.http.mjs http://127.0.0.1:PORT` 在独立测试实例验证重新登录后书签/词条/笔记仍在，英英、英中、西英、西中四个词典方向均返回正确语言，两个合成账号互不串数据。

@@ -111,14 +111,14 @@ nav a[aria-current="page"]{background:hsl(var(--muted));color:hsl(var(--foregrou
 .book-notebook{position:absolute;z-index:35;inset:0 0 0 auto;width:var(--book-notebook-width);display:flex;flex-direction:column;min-height:0;border-inline-start:1px solid hsl(var(--border));background:hsl(var(--card));color:hsl(var(--foreground));text-align:start;}
 @media(min-width:800px){[data-book-notebook-open=true]>[data-study-layout]{margin-inline-end:var(--book-notebook-width);}
 [data-book-notebook-open=true]>[data-reader-chrome]{right:var(--book-notebook-width);}}
-/* The separator spans the seam, not the notes editor. Only its preview moves during a drag. */
+/* The separator spans the seam, not the notes editor. The shield keeps pointer events out of embedded book documents. */
 .notebook-resize-grip{position:absolute;inset:0 auto 0 -12px;width:24px;display:grid;place-items:center;cursor:col-resize;touch-action:none;user-select:none;z-index:2;}
 .notebook-resize-grip[hidden]{display:none;}
 .notebook-resize-grip::before{content:"";width:4px;height:36px;border-radius:4px;background:hsl(var(--muted-foreground)/.5);}
 .notebook-resize-grip:hover::before,.notebook-resize-grip:focus-visible::before{background:hsl(var(--primary));}
 .notebook-resize-grip:focus-visible{outline:2px solid hsl(var(--primary));outline-offset:-2px;}
 [data-notebook-resize-preview]{position:absolute;inset:0;z-index:1000;cursor:col-resize;touch-action:none;user-select:none;}
-[data-notebook-resize-preview]::after{content:"";position:absolute;inset:0 var(--preview-width) 0 auto;border-left:2px solid hsl(var(--primary));}
+[data-notebook-resize-preview]::after{content:"";position:absolute;inset:0 var(--book-notebook-width) 0 auto;border-left:2px solid hsl(var(--primary));}
 @media(any-pointer:coarse) and (min-width:800px){.notebook-resize-grip{width:44px;inset-inline-start:-30px;}.notebook-resize-grip::before{transform:translateX(8px);}}
 @media(max-width:799px){.notebook-resize-grip,[data-notebook-resize-preview]{display:none;}}
 @media(forced-colors:active){.notebook-resize-grip::before{background:ButtonText;}[data-notebook-resize-preview]::after{border-color:Highlight;}}

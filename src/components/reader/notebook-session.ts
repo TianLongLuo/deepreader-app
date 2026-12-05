@@ -50,7 +50,13 @@ export function createNotebookSession(p:Port){
   const candidates=drafts();emit({status:'loading',markdown:candidates[0]?.markdown??'',message:''});
   loadFlight=(async()=>{try{
    const remote=await p.get();if(!valid(remote))throw new Error('笔记格式异常，请重试。');initialized=true;base=remote;
-   otherDrafts=candidates.filter(d=>d.markdown!==remote.markdown);
+   otherDrafts=candidates.filter(d=>{
+    if(d.markdown!==remote.markdown)return true;
+    // The server already has this draft (e.g. a lost PUT acknowledgment).
+    // Retire only the snapshot we read; another tab may still be typing.
+    try{const db=p.storage();if(db.getItem(d.key)===d.value)db.removeItem(d.key);}catch{/* Storage can be unavailable. */}
+    return false;
+   });
    if(otherDrafts.length)adopt(otherDrafts[0],remote);
    else emit({markdown:remote.markdown,status:'saved',remote:null,alternates:[]});
   }catch{emit({status:'load-error',message:'笔记尚未同步，已有草稿会保留。'});}finally{loadFlight=null;}})();

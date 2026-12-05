@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatPdfPageLocation, parsePdfPageLocation, pdfPageProgress } from '../src/components/reader/pdf-location';
+import { formatPdfPageLocation, parsePdfPageLocation, pdfPageProgress, pdfParagraphDistance } from '../src/components/reader/pdf-location';
 
 describe('physical PDF page locations', () => {
   it('round trips a page with a document-scoped location', () => {
@@ -47,5 +47,22 @@ describe('physical PDF page progress', () => {
 
   it.each([NaN, Infinity, -Infinity])('returns zero for non-finite page %s', (page) => {
     expect(pdfPageProgress(page, 10)).toBe(0);
+  });
+});
+
+describe('visible PDF text anchors', () => {
+  const viewport = {top: 100, bottom: 700};
+  it('keeps the paragraph under the reading line even when its start is several screens above', () => {
+    expect(pdfParagraphDistance({top: -1800, bottom: 960}, viewport)).toBe(0);
+    expect(pdfParagraphDistance({top: 990, bottom: 2320}, viewport)).toBeNull();
+  });
+  it('selects the closest visible text when the reading line falls in a gap', () => {
+    expect(pdfParagraphDistance({top: 60, bottom: 119}, viewport)).toBe(5);
+    expect(pdfParagraphDistance({top: 142, bottom: 400}, viewport)).toBe(18);
+  });
+  it('ignores hidden blocks and paragraphs merely touching the clip boundary', () => {
+    for (const [top,bottom] of [[30,100],[700,950],[110,110]]) {
+      expect(pdfParagraphDistance({top,bottom}, viewport)).toBeNull();
+    }
   });
 });

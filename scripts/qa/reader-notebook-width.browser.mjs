@@ -55,7 +55,7 @@ export async function runNotebookWidthQA(page, base='http://127.0.0.1:3091') {
     const wheel=await targetScroll();await p.mouse.move(wheel.x,wheel.y);await p.mouse.wheel(0,Math.round(wheel.delta));
     await p.waitForFunction(()=>/\[p3[12]\]/.test(qa.savedProgress()?.location)&&qa.visibleUnits().some(v=>v.key.startsWith('Screen 1.32.')),null,{timeout:6500});
     const initial=await width(),initialLoads=rawLoads,old=await inView(),anchor=await p.evaluate(()=>qa.savedProgress().location);
-    await release(168,false,async()=>{await waitWidth(initial);check(await p.locator('[data-notebook-resize-preview]').isVisible(),'no visible pointer feedback');});
+    await release(168,false,async()=>{await waitWidth(initial+168);check(await p.locator('[data-notebook-resizing]').count()===1,'width did not change during drag');});
     const enlarged=initial+168;await waitWidth(enlarged);await ready();await p.waitForTimeout(500);
     const now=await inView(),afterAnchor=await p.evaluate(()=>qa.savedProgress().location);
     // The top source passage itself must remain visible, not just its chapter.
@@ -65,13 +65,13 @@ export async function runNotebookWidthQA(page, base='http://127.0.0.1:3091') {
     check(await draft.evaluate(el=>el.selectionStart===8&&el.selectionEnd===11),'lost note selection');
     const align=await p.evaluate(()=>({paper:document.querySelector('[data-study-layout]').getBoundingClientRect().right,note:document.querySelector('#reader-notebook').getBoundingClientRect().left}));
     check(Math.abs(align.paper-align.note)<=2,'notebook overlaps paper',align);
-    await release(-50,true);await waitWidth(enlarged);check(!await p.locator('[data-notebook-resize-preview]').count(),'cancel left a pointer shield');
+    await release(-50,true,()=>waitWidth(enlarged-50));await waitWidth(enlarged);check(!await p.locator('[data-notebook-resize-preview]').count(),'cancel left a pointer shield');
     await grip.press('ArrowRight');await waitWidth(enlarged-16);
     await grip.dblclick();await waitWidth(initial);
     await grip.press('Home');await waitWidth(Number(await grip.getAttribute('aria-valuemin')));
-    await grip.press('End');const max=Number(await grip.getAttribute('aria-valuemax'));await waitWidth(max);
+    await grip.press('End');const max=Number(await grip.getAttribute('aria-valuemax'));await waitWidth(max);check(max===1440-320,'resize should leave only the minimum readable paper width',{max});
     await grip.press('ArrowRight');const chosen=max-16;await waitWidth(chosen);
-    await p.setViewportSize({width:900,height:820});await p.waitForFunction(()=>document.querySelector('#reader-notebook').getBoundingClientRect().width<=460);
+    await p.setViewportSize({width:900,height:820});await p.waitForFunction(()=>document.querySelector('#reader-notebook').getBoundingClientRect().width<=580);
     await p.waitForTimeout(450);await ready();results.verticalNarrow=await assertNoClipping('900px vertical');
     await p.setViewportSize({width:1440,height:820});await waitWidth(chosen);
     await btn('关闭书籍笔记').click();await toggle();await waitWidth(chosen);

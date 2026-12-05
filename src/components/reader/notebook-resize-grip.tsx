@@ -8,12 +8,12 @@ export const NOTEBOOK_RESIZE_COMMIT = 'book-notebook-resize:commit';
 const clamp = (n:number,min:number,max:number) => Math.round(Math.max(min,Math.min(max,n)));
 function limits(available:number) {
   // Keep a usable book column even at the smallest desktop breakpoint.
-  const max=Math.max(1,Math.min(680,Math.floor(available*.55),Math.max(1,available-440)));
-  const min=Math.min(280,max);
+  const max=Math.max(1,available-320);
+  const min=Math.min(220,max);
   return {min,max,defaultWidth:clamp(clamp(available*.28,310,445),min,max)};
 }
 
-/** The drag moves a hairline, not the EPUB viewport. Only committing changes book geometry. */
+/** Resize both panes immediately. The reader separately coalesces EPUB repagination on release. */
 export function NotebookResizeGrip({userId}:{userId:string}) {
   const handle=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{
@@ -42,19 +42,21 @@ export function NotebookResizeGrip({userId}:{userId:string}) {
         current.cover.remove();
         try { grip.releasePointerCapture?.(current.id); } catch { /* Already released by the browser. */ }
       }
+      const next=value??current?.startWidth??applied;
+      const detail={width:next,previousWidth:applied},changed=next!==applied && desktop;
+      if(changed && !current)root.dispatchEvent(new CustomEvent(NOTEBOOK_RESIZE_START,{detail}));
       if(reset) {
         preferred=undefined;
         try { localStorage.removeItem(key); } catch { /* The automatic width still applies. */ }
       }
-      if(value!==undefined && value!==applied && desktop) {
-        const detail={width:value,previousWidth:applied};
-        root.dispatchEvent(new CustomEvent(NOTEBOOK_RESIZE_START,{detail}));
-        applied=value;
-        root.style.setProperty('--book-notebook-width',value+'px');
-        if(!reset) {
-          preferred=value;
-          try { localStorage.setItem(key,String(value)); } catch { /* Reading still works without storage. */ }
+      if(current || changed) {
+        root.style.setProperty('--book-notebook-width',next+'px');
+        if(current)delete root.dataset.notebookResizing;
+        if(changed && !reset){
+          preferred=next;
+          try { localStorage.setItem(key,String(next)); } catch { /* Reading still works without storage. */ }
         }
+        applied=next;
         root.dispatchEvent(new CustomEvent(NOTEBOOK_RESIZE_COMMIT,{detail}));
       }
       announce(applied);
@@ -79,7 +81,8 @@ export function NotebookResizeGrip({userId}:{userId:string}) {
         grip.focus({preventScroll:true});
       const cover=document.createElement('div'),events=new AbortController();
       cover.dataset.notebookResizePreview='';cover.dataset.readerUtility='';cover.setAttribute('aria-hidden','true');
-      cover.style.setProperty('--preview-width',applied+'px');
+      root.dataset.notebookResizing='';
+      root.dispatchEvent(new CustomEvent(NOTEBOOK_RESIZE_START,{detail:{width:applied,previousWidth:applied}}));
       drag={id:e.pointerId,startX:e.clientX,startWidth:applied,cover,events};
       // Capture plus an iframe shield: embedded book documents must never consume the release.
       root.append(cover);
@@ -88,7 +91,7 @@ export function NotebookResizeGrip({userId}:{userId:string}) {
       window.addEventListener('pointermove',event=>{
         if(event.pointerId!==e.pointerId)return;
         event.preventDefault();const next=resolveWidth(event.clientX);
-        cover.style.setProperty('--preview-width',next+'px');announce(next);
+        root.style.setProperty('--book-notebook-width',next+'px');announce(next);
       },options);
       window.addEventListener('pointerup',event=>{if(event.pointerId===e.pointerId){event.preventDefault();finish(resolveWidth(event.clientX));}},options);
       window.addEventListener('pointercancel',event=>{if(event.pointerId===e.pointerId)finish();},options);

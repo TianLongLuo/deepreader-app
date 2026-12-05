@@ -22,7 +22,7 @@ function pointer(target:EventTarget,type:string,x:number,id=1) {
 beforeEach(()=>{localStorage.clear();viewport(1200);});
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
-it('shows a vertical labelled separator, previews across the EPUB surface and commits once on release',()=>{
+it('shows a vertical labelled separator, moves the actual pane with the pointer and persists only after release',()=>{
  const {root,grip,width}=mount();const g=grip();
  expect(g.getAttribute('aria-orientation')).toBe('vertical');
  expect(g.getAttribute('aria-controls')).toBe('reader-notebook');
@@ -33,8 +33,9 @@ it('shows a vertical labelled separator, previews across the EPUB surface and co
  pointer(g,'pointerdown',864);expect(capture).toHaveBeenCalledWith(1);
  const cover=root.querySelector('[data-notebook-resize-preview]');expect(cover).toBeTruthy();
  pointer(cover!,'pointermove',724);pointer(cover!,'pointermove',700,8);
- expect(width()).toBe(336);expect(events).toEqual([]);expect(g.getAttribute('aria-valuenow')).toBe('476');
- pointer(cover!,'pointerup',724);expect(events).toEqual([336,476]);expect(width()).toBe(476);expect(release).toHaveBeenCalledWith(1);
+ expect(width()).toBe(476);expect(events).toEqual([336]);expect(g.getAttribute('aria-valuenow')).toBe('476');
+ expect(root.hasAttribute('data-notebook-resizing')).toBe(true);expect(localStorage.length).toBe(0);
+ pointer(cover!,'pointerup',724);expect(events).toEqual([336,476]);expect(width()).toBe(476);expect(release).toHaveBeenCalledWith(1);expect(root.hasAttribute('data-notebook-resizing')).toBe(false);
  expect(root.querySelector('[data-notebook-resize-preview]')).toBeNull();
 });
 it.each(['pointercancel','lostpointercapture','Escape','blur'])('cancels %s without changing layout, closing the notebook, or persisting a partial width',reason=>{
@@ -42,18 +43,18 @@ it.each(['pointercancel','lostpointercapture','Escape','blur'])('cancels %s with
  const g=grip();pointer(g,'pointerdown',850);pointer(g,'pointermove',640);
  if(reason==='Escape')fireEvent.keyDown(g,{key:reason});else if(reason==='blur')fireEvent(window,new Event('blur'));else pointer(g,reason,600);
  expect(root.querySelector('[data-notebook-resize-preview]')).toBeNull();
- expect(width()).toBe(336);expect(localStorage.length).toBe(0);expect(esc).not.toHaveBeenCalled();
+ expect(root.hasAttribute('data-notebook-resizing')).toBe(false);expect(width()).toBe(336);expect(localStorage.length).toBe(0);expect(esc).not.toHaveBeenCalled();
 });
 it('remembers only the user’s chosen width across books, clamps on zoom without losing it and restores the mobile bottom sheet',()=>{
  const one=mount();const g=one.grip();
  fireEvent.keyDown(g,{key:'ArrowLeft'});expect(one.width()).toBeGreaterThan(336);
- fireEvent.keyDown(g,{key:'End'});const chosen=one.width();expect(chosen).toBe(Number(g.getAttribute('aria-valuemax')));
- viewport(810);expect(one.width()).toBeLessThan(chosen);expect(810-one.width()).toBeGreaterThanOrEqual(420);
+ fireEvent.keyDown(g,{key:'End'});const chosen=one.width();expect(chosen).toBe(880);expect(chosen).toBe(Number(g.getAttribute('aria-valuemax')));
+ viewport(810);expect(one.width()).toBeLessThan(chosen);expect(810-one.width()).toBe(320);
  viewport(390);expect(screen.queryByRole('separator')).toBeNull();
  viewport(1200);expect(one.width()).toBe(chosen);
  one.unmount();const another=mount('reader-2');expect(another.width()).toBe(336);another.unmount();
  const otherBook=mount();expect(otherBook.width()).toBe(chosen);const handle=otherBook.grip();
- fireEvent.keyDown(handle,{key:'Home'});expect(otherBook.width()).toBe(Number(handle.getAttribute('aria-valuemin')));
+ fireEvent.keyDown(handle,{key:'Home'});expect(otherBook.width()).toBe(220);expect(otherBook.width()).toBe(Number(handle.getAttribute('aria-valuemin')));
  fireEvent.keyDown(handle,{key:'ArrowRight'});expect(otherBook.width()).toBe(Number(handle.getAttribute('aria-valuemin')));
 });
 it('keeps the editor selection and focus during mouse resizing; double-click restores the automatic width',()=>{

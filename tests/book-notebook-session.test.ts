@@ -38,3 +38,27 @@ it('keeps the latest intent when reverting during a save whose acknowledgement i
  put.mockImplementationOnce(()=>new Promise((_,reject)=>{fail=reject;}));s.edit('sent');const flight=s.flush();s.edit('base');fail(Error('ACK lost'));await flight;s.detach();
  get.mockResolvedValue({markdown:'sent',revision:'r2'});const reopen=make();await reopen.load();expect(reopen.read()).toMatchObject({markdown:'base',status:'conflict'});reopen.detach();
 });
+
+it('does not revive an acknowledged draft after another edit and reload',async()=>{
+ const {make,get,put}=setup();const first=make();await first.load();first.edit('older note');
+ put.mockRejectedValueOnce(new Error('ACK lost'));await first.flush();first.detach();
+ // The write succeeded on the server before the connection closed.
+ get.mockResolvedValue({markdown:'older note',revision:'r1'});
+ const second=make();await second.load();expect(second.read().status).toBe('saved');
+ second.edit('latest note');await second.flush();second.detach();
+ get.mockResolvedValue({markdown:'latest note',revision:'v2'});
+ const third=make();await third.load();
+ expect(third.read()).toMatchObject({markdown:'latest note',status:'saved',alternates:[]});
+ third.detach();
+});
+
+it('does not clear a draft edited by its owner while recovery is loading',async()=>{
+ const {make,get}=setup();const owner=make();await owner.load();owner.edit('acknowledged');
+ let reply!:(snapshot:NotePage)=>void;
+ get.mockImplementationOnce(()=>new Promise(resolve=>{reply=resolve;}));
+ const visitor=make();const loading=visitor.load();owner.edit('still typing');
+ reply({markdown:'acknowledged',revision:'r1'});await loading;visitor.detach();owner.detach();
+ get.mockResolvedValue({markdown:'acknowledged',revision:'r1'});
+ const reopened=make();await reopened.load();
+ expect(reopened.read()).toMatchObject({markdown:'still typing',status:'conflict'});reopened.detach();
+});
