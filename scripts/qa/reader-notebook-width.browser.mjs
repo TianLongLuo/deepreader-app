@@ -43,12 +43,11 @@ export async function runNotebookWidthQA(page, base='http://127.0.0.1:3091') {
       if(r.request().method()==='PUT'){const data=r.request().postDataJSON();if(data.revision!==book.revision)return r.fulfill({status:409,json:{error:'fixture conflict',current:book}});book={markdown:data.markdown,revision:'r'+(++saves)};}await r.fulfill({json:book});
     });
     await p.addInitScript(()=>{if(window===window.top && !localStorage.getItem('deepreader-reading:fixture-reader'))localStorage.setItem('deepreader-reading:fixture-reader',JSON.stringify({version:1,preferences:{flow:'vertical',semanticFlip:false,targets:{en:'en',es:'en'}}}));});
-    await p.goto(origin.origin+'/?lang=es&case=width-'+Date.now());await ready();await toggle();await btn('写第一段笔记').waitFor();await grip.waitFor({timeout:1600});await ready();
+    await p.goto(origin.origin+'/?lang=es&case=width-'+Date.now());await ready();await toggle();await p.getByRole('textbox',{name:'笔记正文',exact:true}).waitFor();await grip.waitFor({timeout:1600});await ready();
     await p.waitForFunction(()=>qa.geometry()?.axis==='vertical');
     // Place the cursor in a real draft first. Opening a pane can itself reflow the book;
     // verify a confirmed, deep location before testing the subsequent pointer resize.
-    await btn('Markdown 源码').click();
-    const draft=p.getByRole('textbox',{name:'Markdown 源码'}), markdown='# Notas\nLa lectura continúa.';
+    const draft=p.getByRole('textbox',{name:'笔记正文',exact:true}), markdown='# Notas\nLa lectura continúa.';
     await draft.fill(markdown);await draft.evaluate(el=>el.setSelectionRange(8,11));
     const targetScroll=()=>p.evaluate(()=>{const box=document.querySelector('.epub-container'),frame=Array.from(box.querySelectorAll('iframe')).find(f=>f.contentDocument?.getElementById('p32'));
       if(!frame)throw Error('Missing generated EPUB paragraph');const s=box.getBoundingClientRect(),r=frame.contentDocument.getElementById('p32').getBoundingClientRect();
@@ -76,7 +75,7 @@ export async function runNotebookWidthQA(page, base='http://127.0.0.1:3091') {
     await p.waitForTimeout(450);await ready();results.verticalNarrow=await assertNoClipping('900px vertical');
     await p.setViewportSize({width:1440,height:820});await waitWidth(chosen);
     await btn('关闭书籍笔记').click();await toggle();await waitWidth(chosen);
-    await p.reload();await ready();await toggle();await waitWidth(chosen);await btn('Markdown 源码').click();
+    await p.reload();await ready();await toggle();await waitWidth(chosen);await draft.waitFor();
     check(await draft.inputValue()===markdown,'note lost after reopening');
     results.desktop={initial,enlarged,restored:chosen,passage:old[0],singleBookLoad:initialLoads===1,draftAndSelection:true,cancelAndKeys:true};
     await p.setViewportSize({width:390,height:820});await p.waitForFunction(()=>document.querySelector('#reader-notebook').getBoundingClientRect().width===innerWidth);

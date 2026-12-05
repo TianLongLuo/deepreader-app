@@ -81,3 +81,18 @@ it('returns a real UTF-8 ZIP of personal notes by book, preserves Markdown & exc
  expect((await archive('?documentId=foreign')).status).toBe(404);
  session.user='new-user';try{expect((await archive()).status).toBe(204);}finally{session.user='alice';}
 });
+
+it('appending prose to an older note preserves its original text through reload and Markdown export',async()=>{
+ const id='plain-writing';
+ await prisma.document.create({data:{id,title:'Notas.epub',userId:'alice',workspaceId:'shared',fileType:'EPUB',storageKey:id,fileSize:1}});
+ const legacy='## Antes\n\n- [ ] leer  \n> 昨天的原文';
+ const original=await (await put(id,{markdown:legacy,revision:null})).json();
+ expect(await (await read(id)).json()).toEqual(original);
+ const text=legacy+'\n\n今天读到这里。\n  Mañana continúo. 📖';
+ expect((await put(id,{revision:original.revision,markdown:text})).status).toBe(200);
+ expect((await (await read(id)).json()).markdown).toBe(text);
+ const response=await archive('?documentId='+id);expect(response.status).toBe(200);
+ const zip=await JSZip.loadAsync(await response.arrayBuffer(),{checkCRC32:true});
+ const files=Object.values(zip.files).filter(f=>!f.dir);expect(files).toHaveLength(1);
+ expect(await files[0].async('string')).toBe(text);
+});
