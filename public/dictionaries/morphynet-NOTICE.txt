@@ -1,0 +1,34 @@
+DeepReader: English word-formation hints (morphynet-en-v1.json)
+
+This dataset is an adaptation of MorphyNet, by Khuyagbaatar Batsuren,
+Gábor Bella, and Fausto Giunchiglia (2021), based on Wiktionary contributors'
+work. MorphyNet and this adapted dataset are licensed under Creative Commons
+Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0).
+License: https://creativecommons.org/licenses/by-sa/3.0/
+Full license text also ships at /dictionaries/CC-BY-SA-3.0.txt
+
+Project and authors' reference: https://aclanthology.org/2021.sigmorphon-1.5/
+Upstream README, sources, license:
+https://github.com/kbatsuren/MorphyNet/tree/378144f64df58c78db5245af19d16a511ccecf3a
+English derivations, version 1, exact input (tab-separated, no header):
+https://raw.githubusercontent.com/kbatsuren/MorphyNet/378144f64df58c78db5245af19d16a511ccecf3a/eng/eng.derivational.v1.tsv
+SHA-256: 5920edacc1888b14464fc5cd96beea0a721221d56d1dc0e49de22f4c7c537c50
+
+Changes by DeepReader: selected common English headwords for transparent
+word-formation hints, excluded ambiguous splits and spelling changes,
+discarded unrelated columns, and regrouped records by affix. Candidates for
+editorial review were sampled among familiar words using the existing
+wordfreq 3.1.1 resource (/frequency/NOTICE.txt); no frequencies are included.
+Not a historical etymology or an exhaustive morphology dictionary.
+
+Download the standalone adapted dataset at /dictionaries/morphynet-en-v1.json.
+Keys such as "un-" and "-ness" indicate prefix and suffix. Each base word
+maps to the one-based line number of the full original TSV evidence. For
+example, "un-" plus "happy" = "unhappy"; check that exact TSV line to find
+both lexemes, both POS labels, the affix and the morphology type. The
+spelling-exact rule describes this subset, not all English word formation.
+
+Reproduce with Python 3 (standard library only) from the application source:
+  python3 scripts/dictionaries/import-morphynet.py /path/to/eng.derivational.v1.tsv --check
+Omit --check to regenerate using scripts/dictionaries/morphynet-reviewed.txt.
+Neither downloading nor regenerating the index is required to run the app.

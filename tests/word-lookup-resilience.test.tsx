@@ -94,3 +94,59 @@ it.each([
  expect(highlight?.textContent).toBe(original);
  expect(highlight?.parentElement?.textContent).toBe(context);
 });
+
+it('shows concise English word parts outside the dictionary, after the pronunciation, without another request',async()=>{
+ useReaderStore.setState({sourceLanguage:'en',bilingualMode:true});
+ const fetcher=vi.fn(async(url:string)=>url.startsWith('/api/dictionary?')
+  ?Response.json({word:'bonuses',phonetic:'/ˈboʊnəsɪz/',meanings:[{partOfSpeech:'noun',definitions:[{definition:'奖金'}]}]})
+  :failed(503));
+ vi.stubGlobal('fetch',fetcher);
+ render(view('Bonuses','Bonuses were paid.'));
+ const ipa=await screen.findByLabelText(/^音标 /);
+ await screen.findByRole('alert');
+ const summary=screen.getByText(/^词典释义 · 中文/);
+ fireEvent.click(summary);
+ const hint=screen.getByText(/bonus.*复数|复数.*bonus/i).closest('p')!;
+ expect(hint.lang).toBe('zh');
+ expect(hint.closest('details')).toBeNull();
+ expect(ipa.compareDocumentPosition(hint)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+ expect(hint.compareDocumentPosition(summary)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+ expect(screen.getByRole('heading',{name:'Bonuses'}).lang).toBe('en');
+ expect(screen.getByRole('button',{name:'朗读单词'})).toBeTruthy();
+ expect(screen.getByRole('button',{name:'收藏单词'})).toBeTruthy();
+ expect(fetcher).toHaveBeenCalledTimes(2); // Only the existing contextual and dictionary lookups.
+ fireEvent.click(summary); // Restore the account's disclosure preference.
+});
+
+it('updates the inline note immediately for study mode, selected word and source language',()=>{
+ useReaderStore.setState({sourceLanguage:'en',bilingualMode:false});
+ // Unresolved lookups: local notes must not depend on either server response.
+ vi.stubGlobal('fetch',()=>new Promise<Response>(()=>{}));
+ const page=render(view('bonuses','Annual bonuses.'));
+ const note=screen.getByText(/bonus.*plural|plural.*bonus/i).closest('p')!;
+ expect(note.lang).toBe('en');
+ act(()=>useReaderStore.setState({bilingualMode:true}));
+ expect(screen.getByText(/bonus.*复数|复数.*bonus/i).closest('p')?.lang).toBe('zh');
+ page.rerender(view('qzxv','qzxv'));
+ const disclosure=screen.getByText(/^词典释义 · 中文/).closest('details')!;
+ expect(disclosure.previousElementSibling?.contains(screen.getByRole('heading',{name:'qzxv'}))).toBe(true);
+ expect(screen.queryByText(/复数/)).toBeNull();
+ page.rerender(view('bonuses','Annual bonuses.'));
+ expect(screen.getByText(/bonus.*复数|复数.*bonus/i)).toBeTruthy();
+ act(()=>useReaderStore.setState({sourceLanguage:'es'}));
+ expect(disclosure.previousElementSibling?.contains(screen.getByRole('heading',{name:'bonuses'}))).toBe(true);
+ expect(screen.queryByText(/复数/)).toBeNull();
+});
+
+it('reads a supplemental word-part note from the existing dictionary response without reusing it on the next lookup',async()=>{
+ useReaderStore.setState({sourceLanguage:'en',bilingualMode:true});
+ const entry={word:'crayonless',meanings:[{partOfSpeech:'adjective',definitions:[{definition:'没有蜡笔的'}]}],
+  formation:{word:'crayonless',kind:'derivation',base:'crayon',type:'suffix',affix:'less'}};
+ // The next word deliberately receives a mismatched dictionary record.
+ vi.stubGlobal('fetch',async(url:string)=>url.startsWith('/api/dictionary?')?Response.json(entry):failed(503));
+ const page=render(view('Crayonless','A crayonless classroom.'));
+ expect(await screen.findByText(/crayon.*-less/i)).toBeTruthy();
+ page.rerender(view('qzxv','qzxv'));
+ await screen.findByText('没有蜡笔的');
+ expect(screen.queryByText(/crayon.*-less/i)).toBeNull();
+});

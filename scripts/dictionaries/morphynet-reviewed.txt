@@ -1,0 +1,195 @@
+# Reviewed common headwords. Each row is a POSITIVE allowlist for one affix.
+# A listed word still requires an unambiguous, spelling-exact MorphyNet edge.
+# This is not used to infer morphology from unlisted words, stems or endings.
+
+inter- interact intercontinental intercultural interdisciplinary interfaith intergalactic
+inter- intergovernmental international interpersonal interplanetary interplay interracial interstate
+inter- interstellar
+
+mis- misconduct misfit misfortune misinformation mislead mismatch misread mistrust misunderstand
+mis- misuse
+
+non- nonexistent nonfiction nonlinear nonpartisan nonprofit nonstop nonviolent
+
+over- overdo overdone overdue overestimate overflow overhang overkill overload overpower overreact
+over- oversized overuse overused overweight
+
+post- postdoctoral postgraduate postmodern postseason postsecondary
+
+pre- pregame preheat prehistory premarital prenatal preorder preschool preseason preset preterm
+pre- preview
+
+re- reaffirm reappear rearrange reassess rebirth reboot reborn rebrand rebuild recapture recast
+re- reconnect reconsider reconstruct redefine redesign redirect rediscover redistribute redo
+re- reentry reevaluate refill refinance refuel regain regroup reinstall reinvent reissue rejoin
+re- relaunch relive reload relocate remake rematch remix remodel rename reopen reorganize
+re- rephrase replay repost reprint repurchase reread rerun resale reschedule resell reset reshape
+re- reshuffle restart restock restructure resupply retake rethink reunite reuse revisit rewatch
+re- rewind rework rewrite
+
+sub- subclass subcommittee subconscious subcontinent subculture subgroup subsection subset
+sub- subspace subspecies substandard substation subsurface subsystem subtext subtropical subtype
+sub- subunit
+
+un- unable unacceptable unaffected unaltered unambiguous unannounced unanswered unapologetic
+un- unarmed unattainable unattended unattractive unauthorised unavailable unavoidable unaware
+un- unbearable unbeaten unbelievable unbiased unborn unbroken uncensored uncertain unchallenged
+un- unchanged uncharted unchecked unclaimed unclassified unclean unclear uncomfortable uncommon
+un- uncomplicated unconditional unconfirmed unconnected unconscious uncontested uncontrollable
+un- uncontrolled unconventional uncool uncut undamaged undated undecided undefeated undemocratic
+un- undesirable undetectable undetected undetermined undeveloped undiagnosed undisclosed
+un- undisputed undisturbed undivided undocumented unedited uneducated unelected unemployed
+un- unending unequal unethical uneven uneventful unexpected unexplained unexplored unfair
+un- unfaithful unfamiliar unfavorable unfavourable unfiltered unfinished unfit unflattering
+un- unforeseen unfortunate unfounded unfulfilled ungrateful unguarded unhappy unharmed unhealthy
+un- unheard unhelpful unidentified unimaginable unimportant unimpressed uninformed uninhabited
+un- uninsured unintelligible unintended unintentional uninterested uninteresting uninterrupted
+un- uninvited unjust unjustified unkind unknown unlawful unlicensed unlikely unlimited unloved
+un- unlucky unmanned unmarked unnamed unnatural unnecessary unnoticed unoccupied unofficial
+un- unopened unopposed unorganized unorthodox unpaid unplanned unpleasant unpopular unpredictable
+un- unprepared unproductive unprofessional unproven unprovoked unpublished unpunished unqualified
+un- unreal unreasonable unrecognizable unrecognized unregistered unregulated unrelated unreleased
+un- unreliable unremarkable unreported unresponsive unrestricted unsafe unsatisfactory
+un- unsatisfied unscheduled unscientific unsecured unseen unsigned unskilled unsold unsolicited
+un- unsolved unspecified unspoken unstable unstructured unsubstantiated unsuccessful unsuitable
+un- unsupervised unsupported unsure unsustainable untamed untapped untested untimely untitled
+un- untouched untrained untreated untrue untrustworthy unusable unused unusual unwanted
+un- unwarranted unwelcome unwell unwilling unwise unworthy unwritten
+
+under- underestimate underground underpaid underprivileged undersea underserved underside underwater
+under- underweight
+
+-able acceptable adaptable adjustable affordable agreeable allowable approachable attainable
+-able avoidable bearable changeable commendable dependable detachable detectable distinguishable
+-able doable downloadable enforceable enjoyable expendable fashionable favorable favourable
+-able foreseeable honorable honourable interchangeable laughable likeable loveable manageable
+-able marketable moveable noticeable obtainable payable playable predictable preferable preventable
+-able printable profitable punishable readable rechargeable recoverable redeemable refundable
+-able renewable replaceable respectable retractable searchable serviceable suitable sustainable
+-able taxable traceable transferable treatable understandable wearable workable
+
+-ful blissful careful cheerful colorful colourful deceitful delightful disgraceful doubtful
+-ful dreadful eventful faithful fearful forceful forgetful frightful fruitful graceful harmful
+-ful hateful healthful helpful hopeful hurtful impactful insightful joyful lawful meaningful
+-ful mindful painful peaceful playful powerful purposeful resentful resourceful respectful
+-ful shameful sinful skillful soulful spiteful stressful successful suspenseful tasteful tearful
+-ful thankful thoughtful truthful wasteful watchful wishful wonderful youthful
+
+-hood adulthood boyhood brotherhood childhood fatherhood knighthood manhood motherhood parenthood
+-hood personhood priesthood sisterhood statehood womanhood
+
+-ise specialise
+
+-ism athleticism authoritarianism capitalism colonialism consumerism creationism federalism
+-ism feudalism fundamentalism humanism idealism imperialism individualism journalism liberalism
+-ism materialism minimalism modernism multiculturalism mysticism nationalism naturalism paganism
+-ism patriotism pluralism professionalism protectionism radicalism realism secularism sexism
+-ism skepticism socialism symbolism terrorism totalitarianism tourism
+
+-ist abolitionist artist bassist capitalist cartoonist columnist environmentalist federalist
+-ist finalist fundamentalist globalist guitarist humanist idealist imperialist impressionist
+-ist industrialist journalist leftist lobbyist loyalist lyricist medalist minimalist modernist
+-ist motorist nationalist naturalist novelist nutritionist organist perfectionist protectionist
+-ist realist receptionist reformist revisionist royalist socialist soloist specialist surrealist
+-ist traditionalist violinist vocalist
+
+-ize characterize customize familiarize finalize generalize legalize modernize neutralize
+-ize normalize penalize publicize rationalize specialize symbolize terrorize visualize
+
+-less baseless blameless boneless bottomless boundless breathless careless childless clueless
+-less colorless countless defenceless defenseless driverless effortless endless faceless fearless
+-less flawless fruitless hairless harmless headless heartless helpless homeless jobless lawless
+-less lifeless limitless meaningless mindless motionless nameless needless painless peerless
+-less pointless powerless restless scoreless seamless selfless senseless shameless shirtless
+-less sleepless sleeveless soulless speechless spotless stateless tasteless thoughtless timeless
+-less toothless topless useless voiceless wireless worthless
+
+-ly abnormally abruptly absolutely absurdly abundantly accidentally accurately additionally
+-ly adequately adversely affectionately aggressively allegedly alphabetically alternately
+-ly amazingly annually anonymously anxiously apparently appropriately approximately aptly
+-ly artificially astonishingly awkwardly beautifully biologically blatantly blissfully boldly
+-ly bravely brightly brilliantly broadly candidly carefully carelessly casually categorically
+-ly cautiously centrally cheaply cheerfully chronologically classically clearly cleverly
+-ly clinically closely coincidentally comically commercially commonly comparatively competitively
+-ly completely comprehensively conceptually conclusively concurrently confidently consciously
+-ly consecutively consequently conservatively consistently conspicuously constantly
+-ly constructively continually continuously controversially conveniently conventionally
+-ly convincingly correctly correspondingly covertly creatively crucially cruelly culturally
+-ly curiously currently dangerously darkly decently deceptively decisively deeply defensively
+-ly defiantly definitely definitively deliberately delicately deliciously delightfully densely
+-ly deservedly desperately diagonally differently digitally dimly directly discreetly
+-ly disproportionately distinctively distinctly eagerly earnestly ecologically economically
+-ly effectively efficiently effortlessly elaborately eloquently embarrassingly emotionally
+-ly empirically endlessly enormously entirely environmentally equally erroneously essentially
+-ly eternally ethically evenly evidently exactly excellently exceptionally excessively excitedly
+-ly exclusively experimentally explicitly exponentially exquisitely extensively externally
+-ly extremely factually fairly faithfully falsely famously fatally federally fervently fiercely
+-ly figuratively financially firmly fiscally flatly flawlessly fluently fondly foolishly
+-ly forcefully formally fortunately frankly fraudulently frequently freshly functionally
+-ly fundamentally furiously generally generously genuinely gladly globally gloriously gracefully
+-ly graciously gradually greatly habitually harshly helplessly highly hilariously historically
+-ly honestly hopefully hopelessly horizontally hypothetically ideally identically ideologically
+-ly immediately immensely implicitly importantly impressively incessantly incidentally
+-ly increasingly independently indiscriminately infinitely informally inherently initially
+-ly instantaneously instantly instinctively intelligently intensely intensively intentionally
+-ly interestingly intermittently internally internationally intimately intuitively inversely
+-ly irregularly keenly knowingly laterally lavishly lawfully legally legitimately liberally
+-ly linearly literally locally logically loosely loudly lovingly lyrically madly magnificently
+-ly maliciously marginally markedly massively mathematically meaningfully mechanically mentally
+-ly mercilessly metaphorically methodically meticulously mildly minimally miraculously mistakenly
+-ly moderately modestly musically mutually mysteriously narrowly nationally naturally neatly
+-ly needlessly nervously newly nicely nominally normally notoriously numerically objectively
+-ly obsessively obviously occasionally oddly openly optimally optionally orally originally
+-ly outrageously outwardly overly overtly overwhelmingly painfully painstakingly paradoxically
+-ly partially particularly passionately passively peacefully permanently perpetually persistently
+-ly personally philosophically playfully pleasantly politely politically poorly popularly
+-ly positively posthumously powerfully practically precisely predominantly prematurely previously
+-ly principally proactively profoundly progressively promptly properly proportionally proudly
+-ly provisionally psychologically publicly purely purportedly purposefully quickly quietly
+-ly racially randomly rapidly rarely rationally recently recklessly regionally regularly
+-ly relentlessly religiously reluctantly remotely repeatedly resolutely respectfully
+-ly retrospectively richly ridiculously rightfully rightly rigorously rudely ruthlessly safely
+-ly savagely scarcely seamlessly seasonally secretly securely seemingly selectively separately
+-ly sequentially seriously severely sexually shamelessly sharply shockingly significantly
+-ly silently similarly simultaneously sincerely skillfully slightly slowly smoothly socially
+-ly softly solemnly solidly sparingly sparsely spatially spectacularly spontaneously squarely
+-ly steeply strangely strictly strongly structurally stubbornly stunningly stupidly
+-ly subconsciously subsequently substantially successfully successively succinctly suddenly
+-ly sufficiently superbly superficially supposedly supremely surgically surprisingly suspiciously
+-ly sweetly swiftly tactically technically technologically thankfully theoretically thinly
+-ly thoroughly thoughtfully tightly tirelessly totally traditionally tremendously truthfully
+-ly typically ultimately unanimously unilaterally universally urgently usually vaguely vastly
+-ly verbally vertically viciously vigorously violently visually vividly vocally warmly weakly
+-ly weirdly widely wildly willfully willingly wisely wonderfully wrongfully
+
+-ment abandonment accomplishment achievement acknowledgement adjustment advancement advertisement
+-ment agreement alignment allotment amazement amendment amusement announcement appeasement
+-ment appointment arrangement assessment assignment attachment attainment banishment betterment
+-ment bombardment commencement commitment concealment confinement containment contentment
+-ment detachment development disappointment discernment displacement embarrassment employment
+-ment empowerment enactment encouragement endorsement enforcement engagement enhancement enjoyment
+-ment enlargement enlightenment enlistment enrichment enrollment enslavement entertainment
+-ment establishment excitement fulfillment harassment impairment impeachment imprisonment
+-ment improvement incitement indictment infringement installment internment investment involvement
+-ment judgement management measurement movement nourishment payment placement postponement
+-ment procurement punishment recruitment refinement refreshment reimbursement reinforcement
+-ment reinstatement replacement replenishment requirement retirement settlement shipment statement
+-ment treatment
+
+-ness aggressiveness alertness appropriateness attractiveness awareness awesomeness awkwardness
+-ness bitterness blackness blindness boldness brightness calmness carelessness closeness
+-ness competitiveness completeness consciousness coolness correctness cuteness darkness deafness
+-ness drunkenness dryness eagerness effectiveness fairness faithfulness firmness fitness fondness
+-ness foolishness freshness fullness gentleness goodness greatness hardness helplessness
+-ness homelessness hopelessness illness indebtedness kindness lawlessness lightness likeness
+-ness madness mindfulness nervousness numbness oneness openness politeness preparedness quickness
+-ness randomness recklessness redness responsiveness restlessness richness righteousness robustness
+-ness roughness rudeness sadness selfishness seriousness sharpness shortness shyness sickness
+-ness smoothness softness soreness stiffness stillness stubbornness sweetness tenderness thickness
+-ness tightness tiredness togetherness toughness uniqueness usefulness weakness weirdness wellness
+-ness whiteness wickedness willingness
+
+-ship apprenticeship authorship chairmanship championship citizenship companionship courtship
+-ship craftsmanship dictatorship entrepreneurship fellowship friendship governorship guardianship
+-ship internship kingship kinship leadership lordship membership mentorship ownership partisanship
+-ship partnership premiership relationship sponsorship sportsmanship stewardship workmanship

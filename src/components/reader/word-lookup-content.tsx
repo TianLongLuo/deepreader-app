@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useMemo,useState,useRef} from 'react';
 import {wordSpans} from '@/components/study/word-display';
+import {englishWordFormation} from '@/lib/english-word-formation';
 import DictionaryDisclosure from './dictionary-disclosure';
 import {Star,Volume2} from 'lucide-react';
 import {useReaderStore} from '@/hooks/use-reader-store';
@@ -22,6 +23,9 @@ export default function WordLookupContent({userId,documentId,selection,entries,o
  const [contextRetry,setContextRetry]=useState(0),[dictionaryRetry,setDictionaryRetry]=useState(0);
  const [saving,setSaving]=useState(false),[notice,setNotice]=useState('');
  const word=selection?.text.trim()||'',context=selection?.contextText||word;
+ const definitionLanguage=bilingualMode?'zh':'en';
+ const formation=englishWordFormation(word,sourceLanguage,definitionLanguage,
+  dictionary&&dictionary.word===word.normalize('NFC').toLowerCase().replaceAll('’',"'")?dictionary.formation:undefined);
  const excerpt=useMemo(()=>wordSpans(context,word).map((part,i)=>part.highlight
   ?<mark key={i} className="rounded bg-primary/15 text-inherit">{part.text}</mark>:part.text),[context,word]);
  const saved=entries.some(e=>e.kind==='word'&&e.text===word&&e.location===selection?.location);
@@ -58,6 +62,7 @@ export default function WordLookupContent({userId,documentId,selection,entries,o
     <button type="button" aria-label={saved?'已收藏':'收藏单词'} aria-pressed={saved} disabled={saved||saving} onClick={()=>void save()} className="grid size-11 place-items-center rounded-lg text-primary hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"><Star aria-hidden="true" size={19} fill={saved?'currentColor':'none'}/></button>
    </div>
   </div>
+  {formation&&<p lang={definitionLanguage} className="text-sm leading-snug text-muted-foreground [overflow-wrap:anywhere]"><span className="font-medium">{bilingualMode?'构词：':'Word parts: '}</span>{formation}</p>}
   {pronunciation.notice&&<p role="status" className="mb-2 text-xs text-muted-foreground">{pronunciation.notice}</p>}
   {notice&&<p role="status" className="mb-3 text-xs text-muted-foreground">{notice}</p>}
   <DictionaryDisclosure key={userId} userId={userId} summary={<>词典释义 · {bilingualMode?'中文':'英文'}{dictionary?.meanings[0]?.partOfSpeech?` · ${dictionary.meanings[0].partOfSpeech}`:''}</>}><section aria-label="词典释义" className="py-2">{pending.dictionary?<p role="status">正在查词…</p>:errors.dictionary?<p className="text-muted-foreground">{errors.dictionary}<button className="ml-2 text-primary" onClick={()=>setDictionaryRetry(n=>n+1)}>重试</button></p>:dictionary?.meanings.map((m,i)=><div key={i} className="mb-3"><span className="italic text-muted-foreground">{m.partOfSpeech}</span>{m.definitions.map((d,j)=><p key={j} className="mt-1 leading-6">{d.definition}</p>)}</div>)}</section></DictionaryDisclosure>
@@ -65,6 +70,8 @@ export default function WordLookupContent({userId,documentId,selection,entries,o
   <details className="mt-3 text-sm"><summary className="cursor-pointer text-muted-foreground">查看原文</summary><blockquote className="mt-2 border-l-2 border-primary/30 pl-3 leading-6 text-muted-foreground [overflow-wrap:anywhere]">{excerpt}</blockquote></details>
   <details className="mt-4 border-t border-border pt-3"><summary className="cursor-pointer text-xs text-muted-foreground">进一步理解</summary><div className="my-3 flex flex-wrap gap-2">{['例句','常见搭配','词根与词源','近义词辨析'].map(topic=><button key={topic} className="native-action" disabled={extraBusy} onClick={()=>void expand(topic)}>{topic}</button>)}</div>{(extraAnswer?.answer||extraDraft)&&<FormattedText text={extraAnswer?.answer||extraDraft}/>} {extraBusy&&<p role="status" className="text-xs text-muted-foreground">正在解析…</p>}{extraError&&<p role="alert" className="text-xs text-muted-foreground">{extraError}</p>}</details>
   {dictionary?.sourceUrl&&<p className="mt-4 text-xs text-muted-foreground"><a href={dictionary.sourceUrl} target="_blank" rel="noreferrer" className="hover:underline">{dictionary.source||'词典来源'}</a>{dictionary.licenseUrl&&<> · <a href={dictionary.licenseUrl} target="_blank" rel="noreferrer" className="hover:underline">许可</a></>}</p>}
-  <details className="mt-4 text-xs text-muted-foreground"><summary className="cursor-pointer">来源与模型</summary><p className="mt-2">{dictionary?.attribution||dictionary?.source||'词典服务'} · {answer?.provider} {answer?.model}</p>{dictionary?.phoneticSource&&<p className="mt-1">音标：<a href={dictionary.phoneticSource.sourceUrl} target="_blank" rel="noreferrer" className="underline">{dictionary.phoneticSource.source}</a> · <a href={dictionary.phoneticSource.licenseUrl} target="_blank" rel="noreferrer" className="underline">许可</a></p>}</details>
+  <details className="mt-4 text-xs text-muted-foreground"><summary className="cursor-pointer">来源与模型</summary><p className="mt-2">{dictionary?.attribution||dictionary?.source||'词典服务'} · {answer?.provider} {answer?.model}</p>{formation&&dictionary?.word===word.toLowerCase()&&dictionary.formation&&<p className="mt-1">构词来源：{dictionary.formation.kind==='derivation'
+   ?<a className="underline" href="/dictionaries/morphynet-NOTICE.txt" target="_blank" rel="noreferrer">MorphyNet · 数据与许可</a>
+   :<><a className="underline" href={'https://en.wiktionary.org/wiki/'+encodeURIComponent(dictionary.word)+'#English'} target="_blank" rel="noreferrer">Wiktionary · 词形记录</a> · <a className="underline" href="/dictionaries/NOTICE.txt" target="_blank" rel="noreferrer">许可</a></>}</p>}{dictionary?.phoneticSource&&<p className="mt-1">音标：<a href={dictionary.phoneticSource.sourceUrl} target="_blank" rel="noreferrer" className="underline">{dictionary.phoneticSource.source}</a> · <a href={dictionary.phoneticSource.licenseUrl} target="_blank" rel="noreferrer" className="underline">许可</a></p>}</details>
  </div>;
 }

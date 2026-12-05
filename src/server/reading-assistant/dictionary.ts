@@ -4,6 +4,9 @@ import {gunzipSync} from 'node:zlib';
 import path from 'node:path';
 import {z} from 'zod';
 import {sharedRequest} from './cancellation';
+import {lookupDerivationalParts} from './derivational-data';
+import {verifiedInflection} from './verified-inflection';
+import {englishWordFormation} from '@/lib/english-word-formation';
 import type {Dictionary, DictionarySource} from '@/types/reading-tools';
 import sources from '../../../scripts/dictionaries/sources.json';
 import chineseSources from '../../../scripts/dictionaries/chinese-sources.json';
@@ -52,12 +55,14 @@ export async function lookupDictionary(rawWord:string,signal?:AbortSignal,langua
  const record=await readRecord(word,signal,language,definitionLanguage);
  if(!record)throw new DictionaryError(chinese?'本站中文词库暂未收录该词，可切换英文释义或查看语境解析。':'本站词库暂未收录该词，可尝试原形或查看语境释义。',404);
  const [original,sourcePhonetic,parts,definitions]=record;
+ let englishGlosses=language==='en'&&!chinese?definitions:undefined;
  let phonetic=sourcePhonetic,phoneticSource:DictionarySource|undefined;
  // ECDICT sometimes uses older notation, while some zh-Wiktionary records
  // omit pronunciation. Enrich only from the same headword and language.
  if(chinese&&(ecdict||!phonetic.trim())){
   try{
    const pronunciation=await readRecord(word,signal,language,'en');
+   if(language==='en') englishGlosses=pronunciation?.[3];
    const ipa=pronunciation?.[1].trim();
    if(pronunciation&&ipa&&/\/[^/\r\n]+\/|\[[^\]\r\n]+\]/.test(ipa)){
     phonetic=ipa;
@@ -67,5 +72,11 @@ export async function lookupDictionary(rawWord:string,signal?:AbortSignal,langua
  }
  signal?.throwIfAborted();
  const citation=ecdict?{source:'本站 ECDICT 英中词库',licenseUrl:chineseSources.englishSource.license,sourceUrl:chineseSources.englishSource.upstream,attribution:'ECDICT · Linwei · MIT · 本站筛选与分片'}:chinese?{source:'本站中文 Wiktionary 西中词库',licenseUrl:chineseSources.license,sourceUrl:`https://zh.wiktionary.org/wiki/${encodeURIComponent(original)}#西班牙語`,attribution:'中文维基词典贡献者 · CC BY-SA 4.0 · Kaikki.org / Wiktextract · 本站筛选与分片'}:wiktionarySource(original,language);
- return {word,phonetic,...(phoneticSource?{phoneticSource}:{}),meanings:[{partOfSpeech:parts.map(p=>pos[p]||p).join(' / '),definitions:definitions.map(definition=>({definition}))}],provider:ecdict?'local-ecdict':'local-wiktionary',sourceLanguage:language,definitionLanguage,...citation,datasetVersion:(chinese?chineseSources:sources).version};
+ // Enrichment is optional and shares the pronunciation read; no additional IO.
+ let formation:Dictionary['formation'];
+ if(language==='en' && !englishWordFormation(word,'en','en')){
+  const parts=lookupDerivationalParts(word);
+  formation=parts?{kind:'derivation',word,...parts}:verifiedInflection(word,englishGlosses??[]);
+ }
+ return {word,...(formation?{formation}:{}),phonetic,...(phoneticSource?{phoneticSource}:{}),meanings:[{partOfSpeech:parts.map(p=>pos[p]||p).join(' / '),definitions:definitions.map(definition=>({definition}))}],provider:ecdict?'local-ecdict':'local-wiktionary',sourceLanguage:language,definitionLanguage,...citation,datasetVersion:(chinese?chineseSources:sources).version};
 }

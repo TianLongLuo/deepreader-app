@@ -31,7 +31,12 @@ export type DictionarySource = {
   licenseUrl: string;
   attribution: string;
 };
+export type WordFormationEvidence =
+  | { word: string; kind: 'derivation'; base: string; affix: string; type: 'prefix' | 'suffix' }
+  | { word: string; kind: 'inflection'; base: string; form: 'plural' | 'past' | 'pastParticiple' | 'pastBoth' | 'ing' | 'thirdPerson' };
+
 export type Dictionary = {
+  formation?: WordFormationEvidence;
   word: string;
   phonetic?: string;
   phoneticSource?: DictionarySource;
