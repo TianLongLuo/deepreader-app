@@ -95,7 +95,7 @@ it.each([
  expect(highlight?.parentElement?.textContent).toBe(context);
 });
 
-it('shows concise English word parts outside the dictionary, after the pronunciation, without another request',async()=>{
+it('keeps the bonuses learning cue by the headword, independent of pronunciation, dictionary disclosure and AI',async()=>{
  useReaderStore.setState({sourceLanguage:'en',bilingualMode:true});
  const fetcher=vi.fn(async(url:string)=>url.startsWith('/api/dictionary?')
   ?Response.json({word:'bonuses',phonetic:'/ˈboʊnəsɪz/',meanings:[{partOfSpeech:'noun',definitions:[{definition:'奖金'}]}]})
@@ -106,47 +106,178 @@ it('shows concise English word parts outside the dictionary, after the pronuncia
  await screen.findByRole('alert');
  const summary=screen.getByText(/^词典释义 · 中文/);
  fireEvent.click(summary);
- const hint=screen.getByText(/bonus.*复数|复数.*bonus/i).closest('p')!;
- expect(hint.lang).toBe('zh');
- expect(hint.closest('details')).toBeNull();
- expect(ipa.compareDocumentPosition(hint)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
- expect(hint.compareDocumentPosition(summary)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+ const note=screen.getByRole('group',{name:'构词'});
+ expect(note.lang).toBe('zh');
+ expect(note.textContent).toMatch(/奖金/);
+ expect(note.closest('details')).toBeNull();
+ expect(ipa.compareDocumentPosition(note)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+ expect(note.compareDocumentPosition(summary)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
  expect(screen.getByRole('heading',{name:'Bonuses'}).lang).toBe('en');
  expect(screen.getByRole('button',{name:'朗读单词'})).toBeTruthy();
  expect(screen.getByRole('button',{name:'收藏单词'})).toBeTruthy();
- expect(fetcher).toHaveBeenCalledTimes(2); // Only the existing contextual and dictionary lookups.
- fireEvent.click(summary); // Restore the account's disclosure preference.
+ expect(fetcher).toHaveBeenCalledTimes(2);
+ fireEvent.click(summary);
 });
 
-it('updates the inline note immediately for study mode, selected word and source language',()=>{
+it.each([['constructing','struct'],['spectacular','spect'],['incredible','cred']])(
+ 'lets the reader expand and close the %s root family immediately, with no other requests', (word,root)=>{
  useReaderStore.setState({sourceLanguage:'en',bilingualMode:false});
- // Unresolved lookups: local notes must not depend on either server response.
- vi.stubGlobal('fetch',()=>new Promise<Response>(()=>{}));
- const page=render(view('bonuses','Annual bonuses.'));
- const note=screen.getByText(/bonus.*plural|plural.*bonus/i).closest('p')!;
- expect(note.lang).toBe('en');
- act(()=>useReaderStore.setState({bilingualMode:true}));
- expect(screen.getByText(/bonus.*复数|复数.*bonus/i).closest('p')?.lang).toBe('zh');
- page.rerender(view('qzxv','qzxv'));
- const disclosure=screen.getByText(/^词典释义 · 中文/).closest('details')!;
- expect(disclosure.previousElementSibling?.contains(screen.getByRole('heading',{name:'qzxv'}))).toBe(true);
- expect(screen.queryByText(/复数/)).toBeNull();
- page.rerender(view('bonuses','Annual bonuses.'));
- expect(screen.getByText(/bonus.*复数|复数.*bonus/i)).toBeTruthy();
- act(()=>useReaderStore.setState({sourceLanguage:'es'}));
- expect(disclosure.previousElementSibling?.contains(screen.getByRole('heading',{name:'bonuses'}))).toBe(true);
- expect(screen.queryByText(/复数/)).toBeNull();
+ const fetcher=vi.fn(()=>new Promise<Response>(()=>{}));vi.stubGlobal('fetch',fetcher);
+ render(view(word,'An example.'));
+ const note=screen.getByRole('group',{name:'Word parts'});
+ const chip=within(note).getByRole('button',{name:new RegExp(root,'i')});
+ expect(chip.getAttribute('aria-expanded')).toBe('false');
+ expect(within(note).queryByRole('list')).toBeNull();
+ fireEvent.click(chip);
+ const list=within(note).getByRole('list');
+ expect(chip.getAttribute('aria-expanded')).toBe('true');
+ expect(document.getElementById(chip.getAttribute('aria-controls')!)?.contains(list)).toBe(true);
+ const words=within(list).getAllByRole('listitem');
+ expect(words.length).toBeGreaterThanOrEqual(3);expect(words.length).toBeLessThanOrEqual(5);
+ expect(words.every(item=>/\S+\s+\S+/.test(item.textContent!))).toBe(true);
+ fireEvent.click(chip);
+ expect(within(note).queryByRole('list')).toBeNull();
+ expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
-it('reads a supplemental word-part note from the existing dictionary response without reusing it on the next lookup',async()=>{
- useReaderStore.setState({sourceLanguage:'en',bilingualMode:true});
- const entry={word:'crayonless',meanings:[{partOfSpeech:'adjective',definitions:[{definition:'没有蜡笔的'}]}],
-  formation:{word:'crayonless',kind:'derivation',base:'crayon',type:'suffix',affix:'less'}};
- // The next word deliberately receives a mismatched dictionary record.
- vi.stubGlobal('fetch',async(url:string)=>url.startsWith('/api/dictionary?')?Response.json(entry):failed(503));
- const page=render(view('Crayonless','A crayonless classroom.'));
- expect(await screen.findByText(/crayon.*-less/i)).toBeTruthy();
+it('resets open roots on a new word or definition language, and stays silent outside English',()=>{
+ useReaderStore.setState({sourceLanguage:'en',bilingualMode:false});
+ vi.stubGlobal('fetch',()=>new Promise<Response>(()=>{}));
+ const page=render(view('constructing','Constructing a house.'));
+ const chip=(root:string)=>screen.getByRole('button',{name:new RegExp(root,'i')});
+ fireEvent.click(chip('struct'));
+ page.rerender(view('spectacular','A spectacular sight.'));
+ expect(chip('spect').getAttribute('aria-expanded')).toBe('false');
+ fireEvent.click(chip('spect'));
+ act(()=>useReaderStore.setState({bilingualMode:true}));
+ expect(chip('spect').getAttribute('aria-expanded')).toBe('false');
+ expect(screen.getByRole('group',{name:'构词'}).lang).toBe('zh');
  page.rerender(view('qzxv','qzxv'));
- await screen.findByText('没有蜡笔的');
- expect(screen.queryByText(/crayon.*-less/i)).toBeNull();
+ expect(screen.queryByRole('group',{name:'构词'})).toBeNull();
+ page.rerender(view('incredible','Incredible.'));
+ expect(chip('cred')).toBeTruthy();
+ act(()=>useReaderStore.setState({sourceLanguage:'es'}));
+ expect(screen.queryByRole('group',{name:'构词'})).toBeNull();
+});
+
+const crayonEntry={word:'crayonless',sourceLanguage:'en',meanings:[{partOfSpeech:'adjective',definitions:[{definition:'没有蜡笔的'}]}],
+ wordParts:{lemma:'crayonless',source:'morphynet',parts:[{kind:'base',text:'crayon'},{kind:'suffix',text:'-less',gloss:['没有','without']}]}};
+
+it('shows free bases without making affixes clickable and ignores a mismatched or non-English dictionary guide',async()=>{
+ useReaderStore.setState({sourceLanguage:'en',bilingualMode:true});
+ let otherLanguage=false;
+ vi.stubGlobal('fetch',async(url:string)=>url.startsWith('/api/dictionary?')
+  ?Response.json({...crayonEntry,sourceLanguage:otherLanguage?'es':'en'}):failed(503));
+ const page=render(view('Crayonless','A crayonless classroom.'));
+ const note=await screen.findByRole('group',{name:'构词'});
+ expect(note.textContent).toMatch(/crayon.*-less/);expect(note.textContent).toMatch(/没有/);
+ expect(within(note).queryByRole('button')).toBeNull();
+ page.rerender(view('qzxv','qzxv'));
+ await screen.findByRole('alert');
+ expect(screen.queryByRole('group',{name:'构词'})).toBeNull();
+ otherLanguage=true;
+ page.rerender(view('Crayonless','A crayonless classroom.'));
+ await screen.findByRole('alert');
+ expect(screen.queryByText('没有蜡笔的')).toBeNull();
+ expect(screen.queryByRole('group',{name:'构词'})).toBeNull();
+});
+
+it('keeps a stand-alone word story closed and clears it when the selected word changes',async()=>{
+ useReaderStore.setState({sourceLanguage:'en',bilingualMode:false});
+ vi.stubGlobal('fetch',async(url:string)=>url.startsWith('/api/dictionary?')
+  ?Response.json({word:'inkwell',sourceLanguage:'en',meanings:[],wordParts:{lemma:'inkwell',source:'editorial',parts:[],story:['墨水趣闻','A little ink story.']}})
+  :failed(503));
+ const page=render(view('inkwell','An inkwell.'));
+ const note=await screen.findByRole('group',{name:'Word parts'});
+ const summary=within(note).getByText('Word story');
+ const detail=summary.closest('details')!;
+ expect(detail.open).toBe(false);fireEvent.click(summary);expect(detail.open).toBe(true);
+ expect(detail.textContent).toContain('A little ink story.');
+ page.rerender(view('qzxv','qzxv'));
+ expect(screen.queryByText('A little ink story.')).toBeNull();
+ page.rerender(view('inkwell','An inkwell.'));
+ expect((await screen.findByText('Word story')).closest('details')?.open).toBe(false);
+});
+
+it.each(['-s','-ed','-ing','-ly'])('omits a dictionary guide that only labels routine grammar (%s)',async(suffix)=>{
+ useReaderStore.setState({sourceLanguage:'en',bilingualMode:true});
+ const word='qzxv'+suffix.slice(1);
+ vi.stubGlobal('fetch',async(url:string)=>url.startsWith('/api/dictionary?')
+  ?Response.json({word,sourceLanguage:'en',meanings:[],wordParts:{lemma:'qzxv',source:'wiktionary',parts:[
+    {kind:'base',text:'qzxv'},{kind:'suffix',text:suffix,gloss:['语法','grammar']}]}})
+  :failed(503));
+ render(view(word,word));await screen.findByRole('alert');
+ expect(screen.queryByRole('group',{name:'构词'})).toBeNull();
+});
+
+it('honors the matched server’s family order and shows up to five examples without extra calls',async()=>{
+ useReaderStore.setState({sourceLanguage:'en',bilingualMode:false});
+ let release!:()=>void;
+ const wait=new Promise<void>(resolve=>{release=resolve;});
+ const family=['instruct','structure','destruction','constructive','obstruct','instructor'].map(word=>({word,gloss:['短释义','short gloss']}));
+ const fetcher=vi.fn(async(url:string)=>{
+  if(!url.startsWith('/api/dictionary?'))return failed(503);
+  await wait;return Response.json({word:'Constructing',sourceLanguage:'en',meanings:[],wordParts:{lemma:'construct',source:'editorial',
+   parts:[{kind:'prefix',text:'con-'},{kind:'root',text:'struct',gloss:['建造','build'],family}]}});
+ });
+ vi.stubGlobal('fetch',fetcher);render(view('Constructing','Constructing a house.'));
+ await act(async()=>{release();await wait;});
+ const note=screen.getByRole('group',{name:'Word parts'});
+ expect(within(note).getByText('construct')).toBeTruthy();
+ fireEvent.click(within(note).getByRole('button',{name:/struct/}));
+ expect(within(note).getAllByRole('listitem').map(item=>item.textContent?.split(' ')[0])).toEqual(family.slice(0,5).map(item=>item.word));
+ expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it.each([true,false])('asks for and renders a guide even without a definition (bilingual=%s)',async bilingual=>{
+ useReaderStore.setState({sourceLanguage:'en',bilingualMode:bilingual});
+ const fetcher=vi.fn(async(url:string)=>url.startsWith('/api/dictionary?')
+  ?Response.json({...crayonEntry,meanings:[],definitionMissing:true}):failed(503));
+ const save=vi.fn().mockResolvedValue(undefined);
+ vi.stubGlobal('fetch',fetcher);render(view('crayonless','A crayonless classroom.',save));
+ expect((await screen.findByRole('group',{name:bilingual?'构词':'Word parts'})).textContent).toMatch(/crayon.*-less/);
+ expect(within(screen.getByRole('region',{name:'词典释义'})).getByText(bilingual?'本站词库暂未收录该词的中文释义。':'本站词库暂未收录该词的英文释义。')).toBeTruthy();
+ const dictionaryCalls=fetcher.mock.calls.filter(([url])=>url.startsWith('/api/dictionary?'));
+ expect(dictionaryCalls).toHaveLength(1);
+ expect(new URL(dictionaryCalls[0][0],'http://localhost').searchParams.get('includeWordPartsOnMiss')).toBe('1');
+ expect(fetcher).toHaveBeenCalledTimes(2);
+ fireEvent.click(screen.getByRole('button',{name:'收藏单词'}));
+ await screen.findByText('已加入生词');
+ const payload=JSON.parse(save.mock.calls[0][2]);
+ expect(payload.dictionaryAvailable).toBe(false);expect(payload.meanings).toEqual([]);expect(payload.wordParts.lemma).toBe('crayonless');
+});
+
+it.each([['B','work-a'],['A','work-b']])('isolates family, in-flight save and context when ownership changes to %s/%s at the same headword',async(userId,workspaceId)=>{
+ useReaderStore.setState({sourceLanguage:'en',bilingualMode:false});
+ const family=['instruct','structure','constructive'].map(word=>({word,gloss:['释义','meaning']}));
+ const word='constructing',context='Constructing a bridge.';
+ const deferred=()=>{let release!:()=>void;return {wait:new Promise<void>(resolve=>{release=resolve;}),release:()=>release()};};
+ const firstSave=deferred(),secondLookup=deferred();let dictionaryCalls=0,contextCalls=0;
+ vi.stubGlobal('fetch',async(url:string)=>{
+  if(!url.startsWith('/api/dictionary?'))return answer(++contextCalls===1?'First account answer':'Second account answer');
+  const second=++dictionaryCalls!==1;if(second)await secondLookup.wait;
+  return Response.json({word,sourceLanguage:'en',meanings:[],wordParts:{lemma:'construct',source:'editorial',
+   parts:[{kind:'root',text:'struct',gloss:['建造','build'],family:second?[...family].reverse():family}]}});
+ });
+ const owner=(user:string,workspace:string)=><WordLookupContent userId={user} workspaceId={workspace} documentId="book" entries={[]}
+  selection={{text:word,contextText:context,location:'p1'}} pronunciation={pronunciation} onSave={()=>firstSave.wait}/>;
+ const page=render(owner('A','work-a'));
+ await screen.findByText('First account answer');
+ const chip=()=>screen.getByRole('button',{name:/struct/i});
+ fireEvent.click(chip());
+ const first=()=>screen.getAllByRole('listitem')[0].textContent;
+ expect(first()).toMatch(/^instruct /);
+ fireEvent.click(screen.getByRole('button',{name:'收藏单词'}));
+ page.rerender(owner(userId,workspaceId));
+ expect(chip().getAttribute('aria-expanded')).toBe('false');expect(screen.queryByRole('list')).toBeNull();
+ expect(screen.queryByText('First account answer')).toBeNull();
+ // While the second request is pending, only the unpersonalized local guide is eligible.
+ fireEvent.click(chip());expect(first()).not.toMatch(/^instruct /);fireEvent.click(chip());
+ expect((screen.getByRole('button',{name:'收藏单词'}) as HTMLButtonElement).disabled).toBe(false);
+ await act(async()=>{firstSave.release();await firstSave.wait;});
+ expect(screen.queryByText('已加入生词')).toBeNull();
+ await act(async()=>{secondLookup.release();await secondLookup.wait;});
+ await screen.findByText('Second account answer');fireEvent.click(chip());
+ expect(first()).toMatch(/^constructive /);
+ expect(dictionaryCalls).toBe(2);expect(contextCalls).toBe(2);
 });

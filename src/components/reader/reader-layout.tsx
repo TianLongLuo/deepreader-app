@@ -2643,7 +2643,7 @@ export default function ReaderLayout({
                 onExplanationReady={handleExplanationReady}
               />
       ) : (
-<WordLookupContent userId={currentUser.id} documentId={document.id} selection={toolSelection} entries={entries} onSave={saveReadingEntry} pronunciation={{notice:lookupSpeechNotice,play:playLookup}}/>
+<WordLookupContent userId={currentUser.id} workspaceId={currentUser.workspaceId} documentId={document.id} selection={toolSelection} entries={entries} onSave={saveReadingEntry} pronunciation={{notice:lookupSpeechNotice,play:playLookup}}/>
       )}>
       <div className="relative h-full min-h-0">
         {document.fileType === 'EPUB' ? (

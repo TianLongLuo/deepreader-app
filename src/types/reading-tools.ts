@@ -36,6 +36,9 @@ export type WordFormationEvidence =
   | { word: string; kind: 'inflection'; base: string; form: 'plural' | 'past' | 'pastParticiple' | 'pastBoth' | 'ing' | 'thirdPerson' };
 
 export type Dictionary = {
+  definitionMissing?: boolean;
+  sourceLanguage?: 'en'|'es';
+  wordParts?: import('@/lib/word-parts/types').WordPartsGuide;
   formation?: WordFormationEvidence;
   word: string;
   phonetic?: string;

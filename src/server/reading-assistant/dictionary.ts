@@ -6,6 +6,8 @@ import {z} from 'zod';
 import {sharedRequest} from './cancellation';
 import {lookupDerivationalParts} from './derivational-data';
 import {verifiedInflection} from './verified-inflection';
+import {resolveWordParts} from '@/lib/word-parts/resolve';
+import {readWordPartsEvidence} from './word-parts-index';
 import {englishWordFormation} from '@/lib/english-word-formation';
 import type {Dictionary, DictionarySource} from '@/types/reading-tools';
 import sources from '../../../scripts/dictionaries/sources.json';
@@ -78,5 +80,13 @@ export async function lookupDictionary(rawWord:string,signal?:AbortSignal,langua
   const parts=lookupDerivationalParts(word);
   formation=parts?{kind:'derivation',word,...parts}:verifiedInflection(word,englishGlosses??[]);
  }
- return {word,...(formation?{formation}:{}),phonetic,...(phoneticSource?{phoneticSource}:{}),meanings:[{partOfSpeech:parts.map(p=>pos[p]||p).join(' / '),definitions:definitions.map(definition=>({definition}))}],provider:ecdict?'local-ecdict':'local-wiktionary',sourceLanguage:language,definitionLanguage,...citation,datasetVersion:(chinese?chineseSources:sources).version};
+ // Word-parts are optional. A missing local enrichment file must not hide
+ // the clicked word's definition, nor trigger an AI or network request.
+ let wordParts: Dictionary['wordParts'];
+ if (language==='en') {
+  const evidence=await readWordPartsEvidence(word).catch(()=>({}));
+  signal?.throwIfAborted();
+  wordParts=resolveWordParts(word,language,evidence)??undefined;
+ }
+ return {word,...(formation?{formation}:{}),...(wordParts?{wordParts}:{}),phonetic,...(phoneticSource?{phoneticSource}:{}),meanings:[{partOfSpeech:parts.map(p=>pos[p]||p).join(' / '),definitions:definitions.map(definition=>({definition}))}],provider:ecdict?'local-ecdict':'local-wiktionary',sourceLanguage:language,definitionLanguage,...citation,datasetVersion:(chinese?chineseSources:sources).version};
 }

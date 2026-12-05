@@ -1,0 +1,72 @@
+DeepReader: offline English word parts / 英语构词线索
+Data file: /dictionaries/word-parts-en-v2.json.gz
+Changes by DeepReader: select, join, verify, filter and index word-level records
+from the following sources. No source endorses DeepReader. This is an aid to
+modern word formation, not a full etymological dictionary.
+
+1. MorphyNet (Khuyagbaatar Batsuren, Gábor Bella, Fausto Giunchiglia, 2021),
+   including Wiktionary contributors' work; CC BY-SA 3.0 Unported.
+   Reference: https://aclanthology.org/2021.sigmorphon-1.5/
+   License and credits: /dictionaries/morphynet-NOTICE.txt
+   https://github.com/kbatsuren/MorphyNet/tree/378144f64df58c78db5245af19d16a511ccecf3a
+   Source, UTF-8 TSV, version 1, no header:
+   https://raw.githubusercontent.com/kbatsuren/MorphyNet/378144f64df58c78db5245af19d16a511ccecf3a/eng/eng.derivational.v1.tsv
+   SHA-256 5920edacc1888b14464fc5cd96beea0a721221d56d1dc0e49de22f4c7c537c50
+2. English Wiktionary contributors; Wiktextract / Kaikki.org and Compact
+   Dictionaries / Teal Dulcet. CC BY-SA 3.0 Unported (license option used).
+   https://en.wiktionary.org/ | https://github.com/tdulcet/compact-dictionaries
+   Sources/changes, licenses, credits and per-shard SHA-256:
+   /dictionaries/NOTICE.txt
+   /dictionaries/wiktionary-compact-2026-09-27/manifest.json
+3. wordfreq 3.1.1, Robyn Speer and source contributors: CC BY-SA 4.0 data
+   (Apache-2.0 code). Used for selecting candidates / filtering basic words.
+   Full source credits including SUBTLEX authors: /frequency/NOTICE.txt
+   https://github.com/rspeer/wordfreq | https://pypi.org/project/wordfreq/3.1.1/
+
+This combined adapted data file is distributed under CC BY-SA 4.0:
+https://creativecommons.org/licenses/by-sa/4.0/
+The original MorphyNet and Wiktionary data retain their original licensing:
+https://creativecommons.org/licenses/by-sa/3.0/ (/dictionaries/CC-BY-SA-3.0.txt).
+
+Portable JSON (gzip compressed):
+  • edges: target → [base, affix label with boundary hyphen, 1-based TSV line].
+    Each edge needs a pinned upstream record, known affix and plausible spelling.
+    Except for a small editorial positive list, new entries require matching
+    POS and a base-related semantic cue in the first Wiktionary gloss (or
+    explicit "Not BASE" after a short synonymous gloss for a negative prefix).
+    Competing boundaries normally abstain. Limited exceptions: documented
+    negative allomorphs; adjective-to-adverb -ly/-ally confirmed by the gloss;
+    or two attested orders of prefix and suffix around a shared inner lexeme
+    with only one gloss-supported analysis. In the output, -ly includes its
+    adverbial -ally variant for normalization, not as an exact string split.
+    English spelling changes can validate a cited edge, never generate one.
+  • forms: surface → lemma, from explicit, compatible Wiktionary form-of senses.
+    A regular spelling and corroboration are required for mixed lexical senses
+    (one independently reviewed participial adjective is also allowed);
+    competing bases, unrelated homographs and proper-name records skip.
+    There are no timestamp, frequency-rank, definition-text or personal-data fields.
+  • basic: words selected from the top 2,500 entries of wordfreq-large English
+    plus words with a clean, clearly monosyllabic IPA on a relevant graph node.
+    These hide generic clues; separately reviewed, valuable roots may still show.
+  • Version is an index format number. Keys are lower-case English. For a form's
+    evidence, open https://en.wiktionary.org/wiki/WORD#English (replace WORD) or
+    locate its exact shipped dictionary record via the shard manifest above.
+
+Rebuild and audit from the app repository, with the pinned wordfreq environment
+installed (scripts/frequency/setup.sh) and the pinned MorphyNet input available:
+  .runtime/frequency/bin/python scripts/dictionaries/word_parts_index.py /path/to/eng.derivational.v1.tsv
+  .runtime/frequency/bin/python scripts/dictionaries/word_parts_index.py /path/to/eng.derivational.v1.tsv --check
+  python3 scripts/dictionaries/test_word_parts_index.py
+  node_modules/.bin/tsx scripts/dictionaries/audit-word-parts.ts
+Normal runtime and builds need none of these downloads, generators, or Python
+environments. The small graph is loaded once on the server; only the relevant
+guide is returned. Normalization separates grammatical surface forms and most
+-ly adverbs from their semantic headwords. Evidence counts are not coverage:
+the UI is intentionally empty for basic words, uncertain senses, or no useful
+semantic analysis. No historical derivation is inferred by this graph.
+
+DeepReader's short, bilingual editorial stories distinguish word history from
+modern word formation. Factual references for bonus and disaster, in original
+DeepReader wording: https://www.etymonline.com/word/bonus and
+https://www.etymonline.com/word/disaster . These stories and the curated
+root families are separate from the downloadable morphology graph.

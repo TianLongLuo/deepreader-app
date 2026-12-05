@@ -2,6 +2,14 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {gunzipSync} from 'node:zlib';
 const root=new URL('../../',import.meta.url);
+// The popup degrades gracefully at runtime; don't let a missing/truncated
+// production asset silently turn a release into the much smaller fallback.
+const wordPartsBytes=readFileSync(new URL('public/dictionaries/word-parts-en-v2.json.gz',root));
+if(createHash('sha256').update(wordPartsBytes).digest('hex')!=='1fd728bb2e33ea04bb1f73322a446f9c1a5844a87d03be4df15f987af97acaf3') throw Error('Incorrect word-parts index checksum');
+const wordParts=JSON.parse(gunzipSync(wordPartsBytes,{maxOutputLength:8000000}));
+if(wordParts.version!==2 || wordParts.forms.constructing!=='construct' || wordParts.edges.irreversibly?.[0]!=='irreversible' ||
+   !wordParts.basic.includes('water') || Object.hasOwn(wordParts.edges,'apple')) throw Error('Invalid word-parts lookup evidence');
+console.log('English word-parts index: checksum and reference forms verified.');
 const lock=JSON.parse(readFileSync(new URL('sources.json',import.meta.url),'utf8'));
 const base=new URL(`public/dictionaries/${lock.version}/`,root);
 const manifest=JSON.parse(readFileSync(new URL('manifest.json',base),'utf8'));
