@@ -70,6 +70,15 @@ it('leaves vertical wheel native and keeps paginated wheel page turns',async()=>
  fireEvent.change(readingOption('阅读方式'),{target:{value:'vertical'}});await waitFor(()=>expect(fixture.instances).toHaveLength(2));await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')==='ready'?'ready':view.container.querySelector('[role=alert]')?.textContent).toBe('ready'));
  r=fixture.instances[1];const verticalWheel=new r.content.window.WheelEvent('wheel',{deltaY:100,cancelable:true});r.content.document.dispatchEvent(verticalWheel);expect(verticalWheel.defaultPrevented).toBe(false);expect(r.next).not.toHaveBeenCalled();
 });
+it('routes a Mac horizontal wheel burst over EPUB text and the outside paper gutter to just one native page turn',async()=>{
+ const view=mount();
+ await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')).toBe('ready'));
+ const r=fixture.instances[0],body=view.container.querySelector('[data-reading-body]')!;
+ const start=new r.content.window.WheelEvent('wheel',{deltaX:7,deltaY:1,cancelable:true});
+ r.content.document.dispatchEvent(start);expect(start.defaultPrevented).toBe(true);
+ for(const x of [18,31,52,36,12])body.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaX:x,deltaY:1}));
+ await waitFor(()=>expect(r.next).toHaveBeenCalledTimes(1));expect(r.prev).not.toHaveBeenCalled();
+});
 it('offers an explicit restore retry without overwriting the saved anchor on display failure',async()=>{
  const view=mount();await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')).toBe('ready'));
  fixture.hold=true;fireEvent.change(readingOption('阅读方式'),{target:{value:'vertical'}});await waitFor(()=>expect(fixture.instances).toHaveLength(2));
@@ -165,4 +174,21 @@ it('drops PDF whole-paragraph hover and focus rings in flip mode and restores th
  expect(paragraph.className).not.toMatch(/(?:hover:bg-|focus-visible:ring|\bring-1\b)/);
  fireEvent.mouseMove(paragraph);expect(screen.queryByTestId('grammar-panel')).toBeNull();
  fireEvent.click(readingOption('语义翻牌'));expect(paragraph.className).toContain('hover:bg-muted');expect(paragraph.className).toContain('focus-visible:ring-2');
+});
+
+it('changes the real preferences from the top bar without visiting Aa, and both presentations stay in sync',async()=>{
+ const view=mount();
+ await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')).toBe('ready'));
+ openBar();
+ const meaning=screen.getByRole('button',{name:'意群阅读'}),flip=screen.getByRole('button',{name:'语义翻牌'}),vertical=screen.getByRole('button',{name:'垂直阅读'});
+ const wasMeaning=meaning.getAttribute('aria-pressed')==='true';
+ fireEvent.click(meaning);expect(meaning.getAttribute('aria-pressed')).toBe(String(!wasMeaning));
+ fireEvent.click(flip);expect(flip.getAttribute('aria-pressed')).toBe('true');
+ fireEvent.click(vertical);
+ await waitFor(()=>expect(view.container.querySelector('iframe')?.getAttribute('data-fixture-flow')).toBe('scrolled-continuous'));
+ expect(vertical.getAttribute('aria-pressed')).toBe('true');
+ expect((readingOption('阅读方式') as HTMLSelectElement).value).toBe('vertical');
+ expect((readingOption('意群阅读') as HTMLInputElement).checked).toBe(!wasMeaning);
+ expect((readingOption('语义翻牌') as HTMLInputElement).checked).toBe(true);
+ fireEvent.click(readingOption('语义翻牌'));expect(flip.getAttribute('aria-pressed')).toBe('false');
 });

@@ -70,3 +70,33 @@ it('keeps user-opened controls reachable across the page after closing Aa, but t
     expect(screen.getByRole('button',{name:'下一页'})).toBeTruthy();
   } finally {vi.useRealTimers();}
 });
+it('exposes one-tap reading tools in a distinct group and keeps their state controlled by the reader', () => {
+  const p=props();
+  const onFlip=vi.fn(), onNotebook=vi.fn();
+  const controls={meaning:{active:true,toggle:vi.fn()},flip:{active:false,toggle:onFlip},vertical:{active:false,toggle:vi.fn()},notebook:{active:false,toggle:onNotebook}};
+  const view=render(h(ReaderToolbar,{...p,quickControls:controls}));
+  act(()=>requestReaderChrome('show',window));
+  const bar=screen.getByRole('group',{name:'阅读快捷开关'});
+  const labels=['意群阅读','语义翻牌','垂直阅读','笔记'];
+  expect(Array.from(bar.querySelectorAll('button'),b=>b.textContent)).toEqual(labels);
+  const flip=screen.getByRole('button',{name:'语义翻牌'}),note=screen.getByRole('button',{name:'笔记'});
+  expect(flip.getAttribute('aria-pressed')).toBe('false');
+  expect(screen.getByRole('button',{name:'意群阅读'}).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(flip); expect(onFlip).toHaveBeenCalledOnce();
+  fireEvent.click(note); expect(onNotebook).toHaveBeenCalledOnce();
+  view.rerender(h(ReaderToolbar,{...p,quickControls:{...controls,flip:{active:true,toggle:onFlip},notebook:{active:true,toggle:onNotebook}}}));
+  expect(flip.getAttribute('aria-pressed')).toBe('true');
+  expect(note.getAttribute('aria-expanded')).toBe('true');
+  expect(note.getAttribute('aria-controls')).toBe('reader-notebook');
+  expect(screen.getByRole('button',{name:'字体与版式'}).getAttribute('aria-expanded')).toBe('false');
+  expect(screen.getByRole('button',{name:'更多阅读操作'}).getAttribute('aria-expanded')).toBe('false');
+});
+it('keeps the notebook accessible on formats without interactive prose or pagination', () => {
+  const p=props(),toggle=vi.fn();
+  render(h(ReaderToolbar,{...p,quickControls:{notebook:{active:true,toggle}}}));
+  act(()=>requestReaderChrome('show',window));
+  const list=screen.getByRole('group',{name:'阅读快捷开关'});
+  expect([...list.querySelectorAll('button')].map(b=>b.textContent)).toEqual(['笔记']);
+  expect(screen.getByRole('button',{name:'笔记'}).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(screen.getByRole('button',{name:'笔记'}));expect(toggle).toHaveBeenCalledOnce();
+});

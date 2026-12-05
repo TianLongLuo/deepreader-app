@@ -10,3 +10,10 @@
 - **上线前验证。** 在窄屏和宽屏上验证文字放大、焦点、控件名称与触摸目标、深浅色、方向切换、阅读定位。只用合成书做自动化验收；不因设计变更收集或发送用户正文。
 
 参考：[Apple 人机界面指南](https://developer.apple.com/cn/design/human-interface-guidelines)、[文字排版](https://developer.apple.com/design/human-interface-guidelines/typography)、[动态效果](https://developer.apple.com/design/human-interface-guidelines/motion)、[iPhone 图书阅读手势](https://support.apple.com/guide/iphone/read-books-iphc1af7c57/ios)。Apple 的原生行为是参照；DeepReader 的查词优先级、Web 安全区及无动画选项是产品适配。
+
+### 阅读快捷工具与书籍笔记
+
+- 顶栏直接显示当前书籍支持的意群阅读、语义翻牌、垂直阅读与笔记；窄屏换到第二行，状态与 Aa 共用。翻牌目标语言等详细设置仍在 Aa。
+- 在分页 EPUB 的书页或页边用触控板双指横滑时，一次连续滑动加惯性只翻一次；缩放、笔记滚动和纵向阅读不触发水平翻页。
+- 书籍笔记不要求选择原文。桌面并排写，窄屏用底部面板。支持标题、引用、列表、任务、代码以及完整 Markdown 源码。跨设备版本冲突时保留草稿、让读者选择，不静默覆盖。
+- 书库和学习中的阅读记录可下载个人 Markdown 笔记 ZIP；书库另可按单本导出。保留旧划线笔记，每本有内容的书生成一份文件。

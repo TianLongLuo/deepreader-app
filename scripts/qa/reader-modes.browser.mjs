@@ -133,7 +133,7 @@ export async function runReaderLegacyQA(page){
  });
  await clickWord();const prose=await visibleReadingPoint();await page.mouse.move(prose.x,prose.y);await page.mouse.wheel(0,690);await page.waitForSelector('[data-study-panel]',{state:'detached'});
  await page.evaluate(cfi=>qa.jump(cfi),cfi);await ready();await clickWord();await page.getByRole('button',{name:'固定浮窗',exact:true}).click();const clear=await visibleReadingPoint();await page.mouse.move(clear.x,clear.y);await page.mouse.wheel(0,1500);await page.waitForSelector('[data-study-panel]');await page.getByRole('button',{name:'返回原文 ↗',exact:true}).click();await ready();if(!await page.locator('[data-study-panel]').isVisible())throw new Error('Pinned panel disappeared');await page.getByRole('button',{name:'取消固定',exact:true}).click();await page.getByRole('button',{name:'关闭学习面板',exact:true}).click();
- await prepareReaderChrome(page,'actions');await page.getByRole('button',{name:'笔记与 AI 阅读',exact:true}).click();await page.getByLabel('我的笔记').fill('Synthetic original-position note');await page.getByRole('button',{name:'保存划线与笔记',exact:true}).click();await page.waitForFunction(()=>document.querySelector('[aria-label="阅读工具面板"]')?.textContent.includes('Synthetic original-position note'));const saved=await(await page.request.get(base+'/api/documents/fixture-epub-en/reading')).json();const note=saved.items.find(e=>e.kind==='note');if(!note?.location.startsWith('epubcfi(')||note.text!=='She')throw new Error('Note did not preserve source word/CFI');await page.getByRole('button',{name:'回原文',exact:true}).click();await ready();return {float:'scroll close / pinned return',note:{text:note.text,location:note.location}};
+ await prepareReaderChrome(page,'actions');await page.getByRole('button',{name:'划线与 AI 阅读',exact:true}).click();await page.getByLabel('我的笔记').fill('Synthetic original-position note');await page.getByRole('button',{name:'保存划线与笔记',exact:true}).click();await page.waitForFunction(()=>document.querySelector('[aria-label="阅读工具面板"]')?.textContent.includes('Synthetic original-position note'));const saved=await(await page.request.get(base+'/api/documents/fixture-epub-en/reading')).json();const note=saved.items.find(e=>e.kind==='note');if(!note?.location.startsWith('epubcfi(')||note.text!=='She')throw new Error('Note did not preserve source word/CFI');await page.getByRole('button',{name:'回原文',exact:true}).click();await ready();return {float:'scroll close / pinned return',note:{text:note.text,location:note.location}};
 }
 
 export async function runReaderCoverQA(page){
@@ -220,7 +220,15 @@ export async function runBookChromeDimensionsQA(page,outputDir){
  for(const width of [320,1280]){
   await page.setViewportSize({width,height:width===320?568:800});await page.goto(base+'/?case=book-controls-'+width);
   await page.waitForFunction(()=>document.querySelector('[data-reading-phase]')?.dataset.readingPhase==='ready');
-  const before=await position();await prepareReaderChrome(page,'appearance');
+  const before=await position();await prepareReaderChrome(page,'bar');
+  const group=page.getByRole('group',{name:'阅读快捷开关'}),actions=group.getByRole('button');
+  const quick=await actions.evaluateAll(nodes=>nodes.map(node=>({name:node.textContent,rect:node.getBoundingClientRect().toJSON(),pressed:node.getAttribute('aria-pressed')})));
+  const names=['意群阅读','语义翻牌','垂直阅读','笔记'];
+  if(quick.length!==4||quick.some((b,i)=>b.name!==names[i]||!['true','false'].includes(b.pressed)||b.rect.width<44||b.rect.height<44||b.rect.left<0||b.rect.right>width+1||i>0&&b.rect.left<quick[i-1].rect.right))throw Error('Direct toggles clipped or inaccessible '+JSON.stringify(quick));
+  const titleBox=await page.getByRole('heading',{name:'Reader QA — EPUB'}).boundingBox();
+  if(!titleBox||titleBox.width<40||width===320&&quick[0].rect.top<titleBox.y+titleBox.height)throw Error('Direct toggles collided with book title');
+  if(outputDir){await page.waitForTimeout(180);await page.screenshot({path:outputDir+'/book-shortcuts-'+width+'.png'});}
+  await prepareReaderChrome(page,'appearance');
   const sheet=page.getByRole('region',{name:'字体与版式',exact:true});
   await sheet.waitFor(); const box=await sheet.boundingBox(),viewport=page.viewportSize();
   if(!box||box.x<0||box.y<0||box.x+box.width>viewport.width+.5||box.y+box.height>viewport.height+.5)throw Error('Aa clipped: '+JSON.stringify({width,box,viewport}));

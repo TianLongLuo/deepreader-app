@@ -43,3 +43,11 @@ it('keeps delete confirmation and recovers durable state after transient deletio
  await waitFor(()=>expect(req).toHaveBeenCalledWith('/api/documents'));fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'取消'}));expect(screen.getByText('删除未完成，请重试')).toBeTruthy();
  fireEvent.keyDown(screen.getByRole('button',{name:'书籍操作 A Draft'}),{key:'ArrowDown'});fireEvent.click(await screen.findByRole('menuitem',{name:'重试删除'}));fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'删除'}));await waitFor(()=>expect(screen.getByText('书库还是空的')).toBeTruthy());
 });
+it('offers ZIP export for all books or the selected book and explains empty/error responses without leaving the library',async()=>{
+ const req=vi.fn().mockResolvedValueOnce(new Response(null,{status:204})).mockResolvedValueOnce(Response.json({error:'请稍后再试'},{status:503}));vi.stubGlobal('fetch',req);
+ render(createElement(DocumentList,{initialDocuments:[book],userId:'alice'}));
+ fireEvent.click(screen.getByRole('button',{name:'导出笔记 ZIP'}));expect(await screen.findByText('还没有可导出的笔记。')).toBeTruthy();
+ expect(req).toHaveBeenNthCalledWith(1,'/api/notes/export',expect.objectContaining({cache:'no-store'}));
+ fireEvent.keyDown(screen.getByRole('button',{name:'书籍操作 Corazón (Vol. II)'}),{key:'ArrowDown'});fireEvent.click(await screen.findByRole('menuitem',{name:'导出本书笔记'}));
+ expect(await screen.findByText('请稍后再试')).toBeTruthy();expect(req).toHaveBeenNthCalledWith(2,'/api/notes/export?documentId=a',expect.objectContaining({cache:'no-store'}));
+});

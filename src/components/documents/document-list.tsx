@@ -1,12 +1,13 @@
 'use client';
 
+import {useNotebookExport} from './use-notebook-export';
 import {ConfirmDialog} from '@/components/ui/confirm-dialog';
 import {canOpenBook,filterLibrary,libraryDisplayTitle,libraryPercentage,libraryResume,sortLibrary,type LibrarySort} from './library-model';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import Link from 'next/link';
 import { formatFileSize } from '@/lib/utils';
-import {BookOpen,Ellipsis,LayoutGrid,List,Search,X} from 'lucide-react';
+import {BookOpen,Download,Ellipsis,LayoutGrid,List,Search,X} from 'lucide-react';
 import { DocumentDTO } from '@/types/documents';
 
 type DocumentListItem = Omit<DocumentDTO, 'createdAt' | 'updatedAt'> & {
@@ -38,6 +39,7 @@ export default function DocumentList({
 }: {
   initialDocuments: DocumentListItem[]; userId?:string;
 }) {
+  const archive=useNotebookExport();
   const [documents, setDocuments] = useState(initialDocuments);
   const [view,setView]=useState<View>('grid');
   const viewKey=userId?'deepreader:library-view:'+userId:null;
@@ -113,12 +115,15 @@ export default function DocumentList({
     <section aria-labelledby="library-all-books" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h2 id="library-all-books" className="text-xl font-semibold tracking-tight">全部书籍 <span className="ml-1 text-sm font-normal tabular-nums text-muted-foreground">{documents.length}</span></h2>
-        <div role="group" aria-label="书库视图" className="inline-flex items-center rounded-xl bg-muted p-0.5">{(['grid','list'] as const).map(v=>{const Icon=v==='grid'?LayoutGrid:List;const name=v==='grid'?'网格视图':'列表视图';return <button type="button" key={v} title={name} aria-label={name} aria-pressed={view===v} onClick={()=>changeView(v)} className={'inline-flex size-11 items-center justify-center rounded-[10px] '+(view===v?'bg-card text-foreground shadow-sm':'text-muted-foreground hover:text-foreground')}><Icon aria-hidden="true" size={18}/></button>;})}</div>
+        <div className="flex flex-wrap items-center gap-2">
+        <button type="button" disabled={archive.busy} aria-label="导出笔记 ZIP" title="将个人笔记按书籍导出为 Markdown 压缩包" className="inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-primary hover:bg-muted disabled:opacity-50" onClick={()=>void archive.download()}><Download size={16} aria-hidden="true"/>{archive.busy?'打包中…':'导出笔记'}</button>
+        <div role="group" aria-label="书库视图" className="inline-flex items-center rounded-xl bg-muted p-0.5">{(['grid','list'] as const).map(v=>{const Icon=v==='grid'?LayoutGrid:List;const name=v==='grid'?'网格视图':'列表视图';return <button type="button" key={v} title={name} aria-label={name} aria-pressed={view===v} onClick={()=>changeView(v)} className={'inline-flex size-11 items-center justify-center rounded-[10px] '+(view===v?'bg-card text-foreground shadow-sm':'text-muted-foreground hover:text-foreground')}><Icon aria-hidden="true" size={18}/></button>;})}</div></div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex min-h-11 min-w-36 flex-1 items-center gap-2 rounded-xl border border-border bg-card px-3 focus-within:ring-2 focus-within:ring-ring"><Search aria-hidden="true" size={17} className="shrink-0 text-muted-foreground"/><input type="search" ref={search} aria-label="搜索书籍" placeholder="搜索书名" value={query} onChange={e=>setQuery(e.target.value)} className="min-w-0 flex-1 bg-transparent py-2 text-base outline-none focus-visible:outline-none sm:text-sm"/></label>
         <label className="flex min-h-11 items-center gap-1 rounded-xl border border-border bg-card px-2 text-sm"><span className="sr-only">排序</span><select aria-label="排序" value={sort} onChange={e=>setSort(e.target.value as LibrarySort)} className="min-h-11 max-w-full bg-transparent"><option value="recent">最近阅读</option><option value="upload">最近导入</option><option value="title">书名</option></select></label>
       </div>
+      {archive.notice&&<p role={archive.failure?'alert':'status'} className={archive.failure?'text-sm text-destructive':'text-sm text-muted-foreground'}>{archive.notice}</p>}
       {error&&!action&&<p role="alert" className="text-sm text-destructive">{error}</p>}
       {!visible.length?<div className="py-12 text-center"><BookOpen aria-hidden="true" className="mx-auto mb-3 size-8 text-muted-foreground"/><h3 className="font-semibold">{documents.length?'没有匹配的书籍':'书库还是空的'}</h3><p className="mt-2 text-sm text-muted-foreground">{documents.length?'换一个书名试试。':'导入 EPUB 或 PDF，开始阅读。'}</p>{documents.length?<button type="button" onClick={clearSearch} className="mt-3 inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-sm font-medium text-primary"><X size={14} aria-hidden="true"/>清空搜索</button>:<Link href="/upload" className="mt-3 inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-primary">导入第一本书</Link>}</div>:
        <ul aria-label="书籍" className={view==='grid'?'grid grid-cols-2 gap-x-4 gap-y-6 pt-2 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-4 xl:grid-cols-5':'divide-y divide-border'}>
@@ -140,6 +145,7 @@ export default function DocumentList({
             <Menu.Root><Menu.Trigger asChild><button type="button" aria-label={'书籍操作 '+display} title="书籍操作" className={(view==='grid'?'absolute right-0 bottom-0 ':'')+'inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground'}><Ellipsis aria-hidden="true" size={18}/></button></Menu.Trigger>
               <Menu.Portal><Menu.Content align="end" sideOffset={3} collisionPadding={8} className="z-40 min-w-36 rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg">
                 <Menu.Item disabled={removing||pending} className={menuClass} onSelect={()=>{setTitle(doc.title);setError('');setAction({kind:'rename',doc});}}>重命名</Menu.Item>
+                <Menu.Item disabled={removing||pending||archive.busy} className={menuClass} onSelect={()=>void archive.download(doc.id)}>导出本书笔记</Menu.Item>
                 <Menu.Item disabled={removing} className={menuClass+' text-destructive'} onSelect={()=>{setError('');setAction({kind:'delete',doc});}}>{pending?'重试删除':'删除'}</Menu.Item>
               </Menu.Content></Menu.Portal></Menu.Root>
           </li>;

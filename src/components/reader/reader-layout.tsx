@@ -51,6 +51,7 @@ import ExplanationPanel from './explanation-panel';
 import PdfOriginalView from './pdf-original-view';
 import ReaderToolbar,{requestReaderChrome} from './reader-toolbar';
 import {createBookPageTurn} from './book-page-turn';
+import {createBookWheelInput} from './book-wheel-input';
 import {BookAppearanceControls} from './book-appearance-controls';
 import {installBookSurfaceInput,markBookWhitespace,paragraphHandleHit,paperBlankTurn} from './book-surface-input';
 import {bookReaderGutter,bookFontFamily,bookSingleMeasure,bookTypographyCss} from './epub-reader-presentation';
@@ -60,6 +61,7 @@ import { formatPdfPageLocation, parsePdfPageLocation, pdfPageProgress } from './
 import { createProgressSync, type ReadingProgressSnapshot } from './progress-sync';
 import WordLookupContent from './word-lookup-content';
 import ReaderUtilities from './reader-utilities';
+import ReaderNotebook from './reader-notebook';
 import ReadingTools, { readingRequest, type ReadingEntry, type ReadingSelection } from './reading-tools';
 import type { ParagraphExplanationOutput } from '@/types/explanation';
 import { getActionAnnotationStyle } from './action-annotation-style';
@@ -235,8 +237,6 @@ type RestoreAttempt={anchor:ReadingProgressSnapshot;reason:RestoreReason};
 type RestoreFailure='invalid'|'timeout'|'other';
 
 const MIN_INTERACTIVE_PARAGRAPH_LENGTH = 20;
-const WHEEL_PAGE_TURN_THRESHOLD = 70;
-const WHEEL_PAGE_TURN_COOLDOWN_MS = 450;
 const PANEL_EDGE_MARGIN = 24;
 const PANEL_GAP = 18;
 const PANEL_MIN_WIDTH = 420;
@@ -1078,6 +1078,7 @@ export default function ReaderLayout({
 
   useEffect(()=>{const language=validSourceLanguage(new URLSearchParams(window.location.search).get('sourceLanguage')) || validSourceLanguage(document.language ?? null) || 'en';setSourceLanguage(language);},[setSourceLanguage,document.id,document.language]);
   const [utilityOpen,setUtilityOpen]=useState(false);
+  const [notebookOpen,setNotebookOpen]=useState(false);
   const [utilityTab,setUtilityTab]=useState('ai');
   useEffect(()=>{useReaderStore.getState().setStudyPinned(false);return()=>{useReaderStore.getState().setStudyPinned(false);};},[document.id]);
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -1214,6 +1215,15 @@ export default function ReaderLayout({
     style:()=>currentInput.current.pageTurn,
     onTurn:direction=>direction<0?renditionRef.current?.prev():renditionRef.current?.next(),
   }));
+  const [wheelInput]=useState(()=>createBookWheelInput({
+    enabled:()=>readyRef.current&&restore.phase()==='ready'&&flowRef.current==='paginated'&&!currentInput.current.studyOpen&&!currentInput.current.overlayOpen,
+    onTurn:direction=>turnRef.current(direction),
+  }));
+  useEffect(()=>{
+    if(document.fileType!=='EPUB'||flow!=='paginated')return;
+    const body=containerRef.current?.querySelector<HTMLElement>('[data-reading-body]');if(!body)return;
+    const off=wheelInput.bind(body);return ()=>{off();wheelInput.reset();};
+  },[wheelInput,document.fileType,flow]);
   const dismissSurface=()=>{setDrawerOpen(false);setUtilityOpen(false);if(!useReaderStore.getState().studyPinned){setToolsOpen(false);setShowDetailed(false);setSelectedParagraph(null);}};
   const bindSurfaceInput=(doc:Document,within:()=>Element|null)=>installBookSurfaceInput(doc,{
     within,turn:direction=>turnRef.current(direction),busy:()=>currentInput.current.overlayOpen||currentInput.current.studyOpen,
@@ -1283,7 +1293,6 @@ export default function ReaderLayout({
   const underlineAnnotationCfisRef = useRef<string[]>([]);
   const domUnderlineSpansRef = useRef<HTMLSpanElement[]>([]);
   const sentenceFocusSpansRef = useRef<HTMLSpanElement[]>([]);
-  const lastWheelNavigationAtRef = useRef(0);
   const currentLocationRef = useRef<string | number>(location);
 
   const pdfPageGroups = useMemo(
@@ -1640,19 +1649,6 @@ export default function ReaderLayout({
     });
   }, [handleParagraphClick,openWord]);
 
-  const installWheelNavigation = useCallback((contents: EpubContents) => {
-    const wheel=(event:WheelEvent)=>{
-      if(flowRef.current==='vertical'||restore.phase()!=='ready')return;
-      if(Math.abs(event.deltaY)<WHEEL_PAGE_TURN_THRESHOLD)return;
-      const now=Date.now();if(now-lastWheelNavigationAtRef.current<WHEEL_PAGE_TURN_COOLDOWN_MS){event.preventDefault();return;}
-      const rendition=renditionRef.current;if(!rendition)return;
-      lastWheelNavigationAtRef.current=now;event.preventDefault();
-      turnRef.current(event.deltaY>0?1:-1);
-    };
-    contents.document.addEventListener('wheel',wheel,{passive:false});
-    return ()=>contents.document.removeEventListener('wheel',wheel);
-  }, [restore]);
-
   const applyExplanationAnnotations = useCallback(
     (
       selectionKey: string,
@@ -1842,7 +1838,7 @@ export default function ReaderLayout({
     updateViewportFrame();
 
     const observer = new ResizeObserver(updateViewportFrame);
-    observer.observe(container);
+    observer.observe(container.querySelector('[data-reading-body]') ?? container);
 
     return () => {
       observer.disconnect();
@@ -2094,7 +2090,7 @@ export default function ReaderLayout({
         contents.document.addEventListener('pointerdown',down,true);contents.document.addEventListener('mouseup',up);
         own(()=>contents.document.removeEventListener('pointerdown',down,true));own(()=>contents.document.removeEventListener('mouseup',up));
         contents.document.querySelectorAll<HTMLElement>('p,li,blockquote').forEach(node=>{if(entriesRef.current.some(e=>e.kind==='note'&&originalText(node).includes(e.text)))node.style.boxShadow='inset 0 -2px #007aff';});
-        installInteractiveParagraphs(contents,own);own(installWheelNavigation(contents));
+        installInteractiveParagraphs(contents,own);if(flowRef.current==='paginated')own(wheelInput.bind(contents.document));
         return ()=>{owned.reverse().forEach(off=>off());epubContentsRef.current=epubContentsRef.current.filter(c=>c.document!==contents.document);};
       },
     });sessionRef.current=session;
@@ -2166,7 +2162,7 @@ export default function ReaderLayout({
     // Use the current page/chapter as the label for the same one-click action
     // in EPUB and both PDF layouts, including embedded browsers without prompts.
     void saveReadingEntry('bookmark', suggestedLabel, '', bookmarkLocation)
-      .then(() => setDrawerOpen(true))
+      .then(() => {setNotebookOpen(false);setDrawerOpen(true);})
       .catch((error) => setSyncError(error.message));
   }, [
     document.fileType,
@@ -2411,11 +2407,19 @@ export default function ReaderLayout({
 
   turnRef.current=turnPage;
   const format=document.fileType==='EPUB'?(fixedLayout?'epub-fixed':'epub-reflowable'):pdfViewMode==='text'?'pdf-text':'pdf-original';
+  const supportsGroups=document.fileType==='EPUB'||format==='pdf-text';
+  const supportsFlip=format==='epub-reflowable'||format==='pdf-text';
+  const setBookFlow=(next:ReadingFlow)=>{readingPreferences.setFlow(next);changeFlow(next);};
+  const toggleNotebook=()=>{
+    if(!notebookOpen){setUtilityOpen(false);setDrawerOpen(false);}
+    setNotebookOpen(open=>!open);
+  };
   const gutter=fixedLayout?epubReaderGutter:bookReaderGutter(paper.pageWidth,paper.spread,flow);
   return (
     <div
       ref={containerRef}
       data-reader-paper-theme={theme}
+      data-book-notebook-open={notebookOpen}
       data-reading-phase={document.fileType==='EPUB'?readingPhase:readingReady?'ready':'loading'}
       className={`${immersive
         ? 'fixed inset-0 z-[60] flex flex-col w-full overflow-hidden'
@@ -2425,20 +2429,26 @@ export default function ReaderLayout({
     >
       {document.fileType === 'EPUB' || document.fileType === 'PDF' ? (
         <>
-          <ReaderToolbar onUtility={tab=>{setUtilityTab(tab);setUtilityOpen(true);}}
+          <ReaderToolbar onUtility={tab=>{setNotebookOpen(false);setUtilityTab(tab);setUtilityOpen(true);}}
+            quickControls={{
+              meaning:supportsGroups?{active:meaningGroupReading,toggle:()=>setMeaningGroupReading(!meaningGroupReading)}:undefined,
+              flip:supportsFlip?{active:effectiveFlip,toggle:()=>readingPreferences.setSemanticFlip(!effectiveFlip)}:undefined,
+              vertical:format==='epub-reflowable'?{active:flow==='vertical',toggle:()=>setBookFlow(flow==='vertical'?'paginated':'vertical')}:undefined,
+              notebook:{active:notebookOpen,toggle:toggleNotebook},
+            }}
             appearanceControls={<BookAppearanceControls controller={readingPreferences} format={format}/>}
             title={document.title}
             navigationKind={document.fileType==='EPUB'&&!fixedLayout&&flow==='vertical'?'screen':'page'}
             positionLabel={document.fileType === 'PDF' ? '第 ' + currentPdfPage + ' 页 / ' + (pdfTotal ?? '…') + ' 页' : '已读 ' + Math.round(epubPercentage) + '%'}
             onPrevious={() => turnPage(-1)} onNext={() => turnPage(1)}
-            onBookmark={handleAddBookmark} onContents={() => setDrawerOpen(value => !value)}
+            onBookmark={handleAddBookmark} onContents={() => {setNotebookOpen(false);setDrawerOpen(value => !value);}}
             onFullscreen={() => setImmersive(value => !value)} immersive={immersive}
             previousDisabled={!readingReady || (document.fileType === 'PDF' && currentPdfPage <= 1)}
             nextDisabled={!readingReady || (document.fileType === 'PDF' && pdfTotal !== null && currentPdfPage >= pdfTotal)}
             bookmarkDisabled={!readingReady || (document.fileType === 'PDF' && (pdfViewMode === 'original' ? pdfReadyPage !== pdfOriginalPage : !pdfTextState.paragraphs.length))}
           >
-            <ReadingModeControls format={format} preferences={readingPreferences.preferences} sourceLanguage={sourceLanguage} busy={semanticFlip.pending>0} status={semanticFlip.message} onFlow={next=>{readingPreferences.setFlow(next);changeFlow(next);}} onFlip={readingPreferences.setSemanticFlip} onTarget={target=>readingPreferences.setTarget(sourceLanguage,target)} onRetry={semanticFlip.retry}/>
-            {(document.fileType==='EPUB'||pdfViewMode==='text')&&<MeaningGroupControl enabled={meaningGroupReading} onChange={setMeaningGroupReading} status={meaningGroups} unsupported={meaningGroups.unsupported} skipped={meaningGroups.skipped} onRetry={meaningGroups.retry} lowSaturation={meaningGroupLowSaturation} onLowSaturationChange={setMeaningGroupLowSaturation}/>}
+            <ReadingModeControls format={format} preferences={readingPreferences.preferences} sourceLanguage={sourceLanguage} busy={semanticFlip.pending>0} status={semanticFlip.message} onFlow={setBookFlow} onFlip={readingPreferences.setSemanticFlip} onTarget={target=>readingPreferences.setTarget(sourceLanguage,target)} onRetry={semanticFlip.retry}/>
+            {supportsGroups&&<MeaningGroupControl enabled={meaningGroupReading} onChange={setMeaningGroupReading} status={meaningGroups} unsupported={meaningGroups.unsupported} skipped={meaningGroups.skipped} onRetry={meaningGroups.retry} lowSaturation={meaningGroupLowSaturation} onLowSaturationChange={setMeaningGroupLowSaturation}/>}
             {document.fileType === 'PDF' && <>
               <label className="flex items-center gap-2 text-sm">排版
                 <select aria-label="阅读排版" value={pdfViewMode} onChange={event => switchPdfLayout(event.target.value as 'text' | 'original')} className="rounded-lg border border-border bg-transparent px-3 py-2">
@@ -2590,6 +2600,8 @@ export default function ReaderLayout({
 
       <div className="sr-only" aria-live="polite">{semanticFlip.lastChange&&<><span lang={sourceLanguage}>{semanticFlip.lastChange.original}</span>{' → '}<span lang={flipDomain.targetLanguage}>{semanticFlip.lastChange.replacement}</span></>}</div>
       <style>{'::highlight(reader-hover-word){background-color:#c7dfff;color:#12243b;}'}</style>
+      <ReaderNotebook key={currentUser.id+':'+document.id} documentId={document.id} userId={currentUser.id} title={document.title} open={notebookOpen} quote={toolSelection?.text}
+        onClose={()=>{setNotebookOpen(false);requestReaderChrome('show');requestAnimationFrame(()=>containerRef.current?.querySelector<HTMLButtonElement>('[aria-controls="reader-notebook"]')?.focus({preventScroll:true}));}}/>
       {<ReaderUtilities open={utilityOpen} onClose={()=>setUtilityOpen(false)}><ReadingTools initialTab={utilityTab} documentId={document.id} selection={toolSelection} open={utilityOpen} embedded onOpen={()=>{setShowDetailed(false);setToolsOpen(true);}} onClose={()=>setUtilityOpen(false)} entries={entries} onSave={saveReadingEntry}
         onDelete={async id=>{await readingRequest('/api/documents/'+document.id+'/reading?entryId='+encodeURIComponent(id),{method:'DELETE'});setEntries(items=>items.filter(item=>item.id!==id));}}
         onJump={jumpReading} onDetailed={()=>{if(toolSelection)setSelectedParagraph({key:toolSelection.location,text:toolSelection.text,preferredPanelSide:'right',anchorY:100,paragraphBounds:{left:24,top:80,right:320,bottom:160}});setToolsOpen(false);setShowDetailed(true);}} onRestoreSelection={setToolSelection}

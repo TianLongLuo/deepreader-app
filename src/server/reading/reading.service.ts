@@ -58,7 +58,7 @@ export const readingService = {
         select: { location: true, percentage: true, updatedAt: true },
       }),
       prisma.readingEntry.findMany({
-        where: { ...entryScope(userId, workspaceId), documentId },
+        where: { ...entryScope(userId, workspaceId), documentId, kind: { not: "notebook" } },
         orderBy: { createdAt: "desc" },
       }),
     ]);
@@ -140,6 +140,7 @@ export const readingService = {
     const result = await prisma.readingEntry.deleteMany({
       where: {
         id: entryId,
+        kind: { not: "notebook" },
         ...entryScope(userId, workspaceId),
         ...(documentId ? { documentId } : {}),
       },
@@ -148,7 +149,7 @@ export const readingService = {
   },
   async study(userId: string, workspaceId: string, recordsOnly=false) {
     return prisma.readingEntry.findMany({
-      where: {...entryScope(userId, workspaceId),...(recordsOnly?{kind:{not:"word"}}:{})},
+      where: {...entryScope(userId, workspaceId),kind:{notIn:recordsOnly?["word","notebook"]:["notebook"]}},
       include: { document: { select: { id: true, title: true } } },
       orderBy: { createdAt: "desc" },
     });

@@ -14,7 +14,16 @@ export function requestReaderChrome(action: ChromeAction, owner?: Window) {
   (owner ?? window).dispatchEvent(new CustomEvent<ChromeAction>(chromeEvent, {detail:action}));
 }
 
+export type ReadingToggle = {active:boolean; toggle:()=>void};
+type QuickReadingControls = {
+  meaning?: ReadingToggle;
+  flip?: ReadingToggle;
+  vertical?: ReadingToggle;
+  notebook: ReadingToggle;
+};
+const quickLabels = {meaning:'意群阅读',flip:'语义翻牌',vertical:'垂直阅读',notebook:'笔记'} as const;
 export type ReaderToolbarProps = {
+  quickControls?: QuickReadingControls;
   title: string;
   navigationKind?: 'page' | 'screen';
   onUtility?: (tab:string) => void;
@@ -38,7 +47,7 @@ const surface = 'border border-border bg-card text-foreground shadow-[0_6px_24px
 type Panel = 'appearance' | 'actions';
 
 export default function ReaderToolbar({
-  title, navigationKind='page', onUtility, positionLabel,
+  title, navigationKind='page', onUtility, positionLabel, quickControls,
   onPrevious, onNext, onBookmark, onContents, onFullscreen, immersive,
   previousDisabled=false, nextDisabled=false, bookmarkDisabled=false, appearanceControls, children,
 }: ReaderToolbarProps) {
@@ -126,10 +135,10 @@ export default function ReaderToolbar({
       </div>
 
       <div id={id+'-bar'} data-toolbar-surface="" inert={!open} aria-hidden={!open}
-        className={'absolute inset-x-0 top-0 mx-auto max-w-3xl px-[max(.5rem,env(safe-area-inset-left),env(safe-area-inset-right))] pt-[max(.4rem,env(safe-area-inset-top))] transition-[opacity,transform] duration-150 motion-reduce:transition-none '+(open?'translate-y-0 opacity-100':'-translate-y-2 opacity-0')}
+        className={'absolute inset-x-0 top-0 mx-auto flex max-h-full max-w-3xl flex-col pb-[max(.5rem,env(safe-area-inset-bottom))] px-[max(.5rem,env(safe-area-inset-left),env(safe-area-inset-right))] pt-[max(.4rem,env(safe-area-inset-top))] transition-[opacity,transform] duration-150 motion-reduce:transition-none '+(open?'translate-y-0 opacity-100':'-translate-y-2 opacity-0')}
         onPointerEnter={event => {if (event.pointerType !== 'touch') cancelClose();}}
         onPointerLeave={event => {if (event.pointerType !== 'touch') scheduleClose();}}>
-        <div className={surface+' '+(open?'pointer-events-auto ':'')+'flex min-w-0 items-center gap-0.5 rounded-[1.125rem] px-1 py-0.5 sm:gap-2 sm:px-2'}>
+        <div className={surface+' '+(open?'pointer-events-auto ':'')+'flex min-w-0 shrink-0 flex-wrap items-center gap-x-0.5 rounded-[1.125rem] px-1 py-0.5 sm:gap-x-2 sm:px-2'}>
           <Link href="/documents" aria-label="返回书库" title="返回书库"
             className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-full px-1 text-sm font-medium text-primary hover:bg-muted sm:px-3">
             <ArrowLeft size={18} aria-hidden="true"/><span className="hidden sm:inline">书库</span>
@@ -140,9 +149,23 @@ export default function ReaderToolbar({
           <button type="button" className={iconControl} aria-label="打开目录与书签" title="目录与书签" onClick={()=>perform(onContents)}><List size={19} aria-hidden="true"/></button>
           <button ref={menuButton} type="button" aria-label="更多阅读操作" title="更多阅读操作" aria-expanded={panel==='actions'} aria-controls={id+'-actions'}
             className={iconControl+' aria-expanded:bg-muted'} onClick={()=>togglePanel('actions')}><Ellipsis size={20} aria-hidden="true"/></button>
+          {quickControls && <div role="group" aria-label="阅读快捷开关"
+            className="flex w-full min-w-0 basis-full items-stretch gap-1 border-t border-border pt-0.5 sm:ml-0.5 sm:w-auto sm:basis-auto sm:border-t-0 sm:border-l sm:pt-0 sm:pl-2">
+            {(Object.keys(quickLabels) as Array<keyof QuickReadingControls>).map(key=>{
+              const control=quickControls[key]; if(!control)return null;
+              return <button key={key} type="button" aria-pressed={control.active}
+                aria-expanded={key==='notebook'?control.active:undefined} aria-controls={key==='notebook'?'reader-notebook':undefined}
+                title={key==='meaning'?'按意群标记正文；首次分析使用已配置模型的额度。':undefined}
+                className="relative inline-flex min-h-11 min-w-11 flex-1 items-center justify-center rounded-xl px-1.5 text-center text-[13px] leading-tight text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary aria-pressed:bg-muted aria-pressed:font-semibold aria-pressed:text-foreground sm:flex-none sm:px-2"
+                onClick={()=>{show(true);setPanel(null);control.toggle();}}>
+                {quickLabels[key]}
+                {control.active&&<span aria-hidden="true" className="absolute bottom-1 left-1/2 h-0.5 w-3 -translate-x-1/2 rounded-full bg-primary"/>}
+              </button>;
+            })}
+          </div>}
         </div>
         {open && panel && <section id={id+'-'+panel} aria-label={panel==='appearance'?'字体与版式':'阅读操作'}
-          className={surface+' pointer-events-auto ml-auto mt-2 max-h-[calc(100dvh-7rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain rounded-[1.25rem] p-3 sm:p-4 '+(panel==='appearance'?'w-[min(100%,25rem)]':'w-[min(100%,16rem)]')}>
+          className={surface+' pointer-events-auto ml-auto mt-2 min-h-0 max-h-[calc(100dvh-7rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain rounded-[1.25rem] p-3 sm:p-4 '+(panel==='appearance'?'w-[min(100%,25rem)]':'w-[min(100%,16rem)]')}>
           <div className="mb-1 flex items-center justify-between gap-2">
             <h2 className="pl-2 text-sm font-semibold">{panel==='appearance'?'字体与版式':'阅读操作'}</h2>
             <button type="button" className={iconControl} aria-label={panel==='appearance'?'关闭字体与版式':'关闭阅读操作'} onClick={closePanel}><X size={17} aria-hidden="true"/></button>
@@ -157,7 +180,7 @@ export default function ReaderToolbar({
             <button type="button" className={menuAction} disabled={bookmarkDisabled} onClick={()=>perform(onBookmark)}><BookmarkPlus aria-hidden="true"/>添加书签</button>
             {onUtility && <>
               <button type="button" className={menuAction} onClick={()=>perform(()=>onUtility('search'))}><Search aria-hidden="true"/>书内搜索</button>
-              <button type="button" className={menuAction} onClick={()=>perform(()=>onUtility('notes'))}><NotebookPen aria-hidden="true"/>笔记与 AI 阅读</button>
+              <button type="button" className={menuAction} onClick={()=>perform(()=>onUtility('notes'))}><NotebookPen aria-hidden="true"/>划线与 AI 阅读</button>
             </>}
             <button type="button" className={menuAction} onClick={()=>perform(onFullscreen)}>{immersive?<Minimize2 aria-hidden="true"/>:<Maximize2 aria-hidden="true"/>}{immersive?'退出全屏':'进入全屏'}</button>
             <button type="button" className={menuAction} onClick={()=>hide(true)}><Check aria-hidden="true"/>收起阅读工具栏</button>
