@@ -36,7 +36,8 @@ import {
 } from 'react';
 import { ReactReader, ReactReaderStyle } from 'react-reader';
 import {ReaderEdgeNavigation} from './reader-edge-navigation';
-import {epubReaderGutter,compactEpubCss,installCompactEpubPresentation} from './epub-reader-presentation';
+import {applyEpubPaper,epubReaderGutter,compactEpubCss,installCompactEpubPresentation} from './epub-reader-presentation';
+import {BOOK_PAPER_PALETTE,type ReaderTheme} from '@/lib/reader-theme';
 import {paginatedSpreadThreshold,readingFlowOptions,anchorScrollDelta,readingWindowGeometry,moveReadingScreen,type ReadingFlow,type ContinuousManagerPort} from './reading-flow';
 import {installContinuousScrollSync} from './reading-flow';
 import {useReadingPreferences} from './reading-preferences';
@@ -76,7 +77,6 @@ import {
   type ActionAnnotationSlot,
 } from './action-annotation-slots';
 
-type ReaderTheme = 'light' | 'dark' | 'sepia';
 
 type NormalizedTextMap = {text:string;source:MeaningTextSource};
 
@@ -206,10 +206,6 @@ type RenditionLike = {
       (target: number): { href: string; index: number } | null;
     };
   };
-  themes: {
-    register: (name: ReaderTheme, definition: Record<string, unknown>) => void;
-    select: (name: ReaderTheme) => void;
-  };
   display: {
     (target?: string): Promise<unknown> | unknown;
     (target?: number): Promise<unknown> | unknown;
@@ -254,31 +250,6 @@ const PANEL_DEFAULT_FRAME: PanelFrame = {
 const INTERACTIVE_PARAGRAPH_SELECTOR =
   'p, li, blockquote, dd, figcaption';
 
-const globalEpubCssOverrides = {
-  '*': {
-    'font-family': 'Inter, system-ui, -apple-system, sans-serif !important',
-    'line-height': '1.8 !important',
-    'color': 'inherit !important',
-    'background-color': 'transparent !important',
-  },
-  p: {
-    'font-size': '1.05rem !important',
-    'margin-bottom': '1.2em !important',
-  },
-  'h1, h2, h3, h4, h5, h6': {
-    'font-family': 'Inter, system-ui, -apple-system, sans-serif !important',
-    'font-weight': '700 !important',
-    'margin-top': '1.5em !important',
-    'margin-bottom': '0.8em !important',
-  },
-};
-
-const themeClasses: Record<ReaderTheme, string> = {
-  light: 'bg-[#fcfcfa] text-[#242424]',
-  dark: 'bg-[#171717] text-[#e8e8e5]',
-  sepia: 'bg-[#f5efdf] text-[#433b2c]',
-};
-
 const pdfReaderPageMetaClasses: Record<ReaderTheme, string> = {
   light: 'text-foreground',
   dark: 'text-muted-foreground',
@@ -297,26 +268,6 @@ const pdfReaderActiveParagraphClasses: Record<ReaderTheme, string> = {
   sepia: 'bg-muted ring-1 ring-primary',
 };
 
-function buildThemeDefinition(theme: ReaderTheme) {
-  switch (theme) {
-    case 'dark':
-      return {
-        ...globalEpubCssOverrides,
-        body: { background: '#171717 !important', color: '#e8e8e5 !important' },
-      };
-    case 'sepia':
-      return {
-        ...globalEpubCssOverrides,
-        body: { background: '#f5efdf !important', color: '#242424 !important' },
-      };
-    default:
-      return {
-        ...globalEpubCssOverrides,
-        body: { background: '#fcfcfa !important', color: '#242424 !important' },
-      };
-  }
-}
-
 // Disable react-reader's second keyboard navigation path; the real owner is turnPage.
 const ignoreNativeReaderKey=()=>{};
 function getReaderTheme(theme: ReaderTheme,gutter=epubReaderGutter) {
@@ -324,7 +275,7 @@ function getReaderTheme(theme: ReaderTheme,gutter=epubReaderGutter) {
     ...ReactReaderStyle,
     readerArea: {
       ...ReactReaderStyle.readerArea,
-      backgroundColor: theme==='dark'?'#171717':theme==='sepia'?'#f5efdf':'#fcfcfa',
+      backgroundColor: BOOK_PAPER_PALETTE[theme].background,
     },
     titleArea:{...ReactReaderStyle.titleArea,display:'none'},
     reader: {...ReactReaderStyle.reader,left:gutter,right:gutter,top:'max(24px,env(safe-area-inset-top))',bottom:'max(18px,env(safe-area-inset-bottom))'},
@@ -1282,15 +1233,6 @@ export default function ReaderLayout({
     [pdfPageGroups]
   );
 
-  const registerThemes = useCallback((rendition: RenditionLike) => {
-    // A fixed-layout EPUB owns its page colors and glyph metrics. Only the surrounding paper changes.
-    if(fixedLayout)return;
-    rendition.themes.register('light', buildThemeDefinition('light'));
-    rendition.themes.register('dark', buildThemeDefinition('dark'));
-    rendition.themes.register('sepia', buildThemeDefinition('sepia'));
-    rendition.themes.select(theme);
-  }, [theme,fixedLayout]);
-
   const clearUnderlineAnnotations = useCallback(() => {
     domUnderlineSpansRef.current.forEach((span) => {
       if (span.isConnected) {
@@ -1906,11 +1848,10 @@ export default function ReaderLayout({
     });
   }, []);
 
-  useEffect(() => {
-    if (renditionRef.current) {
-      registerThemes(renditionRef.current);
-    }
-  }, [registerThemes, theme]);
+  useLayoutEffect(() => {
+    // Fixed-layout EPUBs keep the publication's own illustration and ink colors.
+    if(!fixedLayout)for(const content of epubContentsRef.current)applyEpubPaper(content,theme);
+  }, [theme,fixedLayout]);
 
   useEffect(() => {
 
@@ -2051,7 +1992,7 @@ export default function ReaderLayout({
   };
   useEffect(()=>{changeFlow(readingPreferences.preferences.flow,{spread,pageWidth});},[readingPreferences.preferences.flow,spread,pageWidth,fixedLayout]);
   const getRendition = (rendition: RenditionLike) => {
-    sessionRef.current?.dispose();epubContentsRef.current=[];renditionRef.current=rendition;registerThemes(rendition);
+    sessionRef.current?.dispose();epubContentsRef.current=[];renditionRef.current=rendition;
     // The installed runtime returns a Views collection, contrary to its public .d.ts.
     const engine=rendition as unknown as PinnedEngine;
     const mappedViews=new WeakMap<EngineView,LoadedViewPort>();
@@ -2135,7 +2076,12 @@ export default function ReaderLayout({
       onScroll:()=>{notifyGeometry();if(!useReaderStore.getState().studyPinned){setToolsOpen(false);setShowDetailed(false);closeExplanationPanel();}},
       onContents:contents=>{
         const owned:Array<()=>void>=[],own=(off:()=>void)=>owned.push(off);notifyGeometry();epubContentsRef.current=[...epubContentsRef.current.filter(c=>c.document!==contents.document),contents];
-        if(!fixedLayout){contents.addStylesheetCss(bookTypographyCss(typographyRef.current),'reader-typography');contents.addStylesheetCss(chapterCompanionCss(contents.document),'reader-companion-spread');syncSpreadPaper();}
+        if(!fixedLayout){
+          applyEpubPaper(contents,useReaderStore.getState().theme);
+          contents.addStylesheetCss(bookTypographyCss(typographyRef.current),'reader-typography');
+          contents.addStylesheetCss(chapterCompanionCss(contents.document),'reader-companion-spread');
+          syncSpreadPaper();
+        }
         own(bindSurfaceInput(contents.document,()=>contents.document.documentElement));
         if(!fixedLayout&&flowRef.current==='paginated')own(pageMotion.bind(contents.document));
         if(!fixedLayout){contents.addStylesheetCss(compactEpubCss,'reader-compact-prose');own(installCompactEpubPresentation(contents.document,window,flowRef.current));}
@@ -2495,13 +2441,12 @@ export default function ReaderLayout({
     <div
       ref={containerRef}
       data-reader-paper-theme={theme}
+      style={{backgroundColor:BOOK_PAPER_PALETTE[theme].background,color:BOOK_PAPER_PALETTE[theme].foreground}}
       data-book-notebook-open={notebookOpen}
       data-reading-phase={document.fileType==='EPUB'?readingPhase:readingReady?'ready':'loading'}
       className={`${immersive
         ? 'fixed inset-0 z-[60] flex flex-col w-full overflow-hidden'
-        : 'relative flex flex-col h-[100dvh] w-full overflow-hidden'} ${theme === 'dark'
-        ? 'bg-[#171717]'
-        : 'bg-background'} ${themeClasses[theme]}`}
+        : 'relative flex flex-col h-[100dvh] w-full overflow-hidden'}`}
     >
       {document.fileType === 'EPUB' || document.fileType === 'PDF' ? (
         <>

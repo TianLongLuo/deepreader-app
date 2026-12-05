@@ -1,5 +1,18 @@
 import type {ReadingFlow,ReadingSpread} from './reading-flow';
 import type {BookFont,BookPageWidth} from './reading-preferences';
+import {BOOK_PAPER_PALETTE,type ReaderTheme} from '@/lib/reader-theme';
+
+/** Write one sheet per chapter. epub.js's named themes leave previous sheets
+ * in the document, where an earlier choice can still win the cascade. */
+export function applyEpubPaper(contents:{addStylesheetCss:(css:string,key:string)=>void},theme:ReaderTheme){
+ const {background,foreground,scheme}=BOOK_PAPER_PALETTE[theme];
+ contents.addStylesheetCss(`
+  * {font-family:Inter,system-ui,-apple-system,sans-serif !important;line-height:1.8 !important;color:inherit !important;background-color:transparent !important;}
+  p {font-size:1.05rem !important;margin-bottom:1.2em !important;}
+  h1,h2,h3,h4,h5,h6 {font-family:Inter,system-ui,-apple-system,sans-serif !important;font-weight:700 !important;margin-top:1.5em !important;margin-bottom:.8em !important;}
+  :root, :root body {background:${background} !important;color:${foreground} !important;color-scheme:${scheme} !important;}
+ `,'reader-book-paper');
+}
 
 // Keep the empty navigation gutter outside the iframe and give phone prose more room.
 export const epubReaderGutter='clamp(12px, 3vw, 50px)';

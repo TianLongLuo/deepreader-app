@@ -2,6 +2,7 @@
 import {Check,Minus,Plus} from 'lucide-react';
 import {type ReactNode} from 'react';
 import {useReaderStore} from '@/hooks/use-reader-store';
+import {BOOK_PAPER_PALETTE} from '@/lib/reader-theme';
 import type {useReadingPreferences} from './reading-preferences';
 
 type AppearanceController=ReturnType<typeof useReadingPreferences>;
@@ -9,9 +10,9 @@ type Format='epub-reflowable'|'epub-fixed'|'pdf-text'|'pdf-original';
 const selectClass='min-h-11 max-w-[60%] truncate rounded-lg bg-transparent pl-2 pr-1 text-right text-sm font-medium text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary';
 const stepClass='inline-flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-30';
 const papers=[
- {value:'light',label:'日间',bg:'#fcfcfa',ink:'#242424'},
- {value:'sepia',label:'暖纸',bg:'#f5efdf',ink:'#433b2c'},
- {value:'dark',label:'夜间',bg:'#202023',ink:'#f4f1eb'},
+ {value:'light',label:'日间'},
+ {value:'sepia',label:'暖纸'},
+ {value:'dark',label:'夜间'},
 ] as const;
 function Choice<T extends string>({label,value,options,onChange}:{label:string;value:T;options:readonly (readonly [T,string])[];onChange:(value:T)=>void}){
  return <label className="flex min-h-11 items-center justify-between gap-2"><span className="text-sm">{label}</span><select aria-label={label} value={value} onChange={e=>{const option=options.find(([key])=>key===e.target.value);if(option)onChange(option[0]);}} className={selectClass}>{options.map(([key,text])=><option key={key} value={key}>{text}</option>)}</select></label>;
@@ -26,9 +27,9 @@ export function BookAppearanceControls({controller,format}:{controller:Appearanc
  const lineOptions=[...new Set([1.3,1.5,1.8,2,2.2,2.4,leading])].sort((a,b)=>a-b).map(n=>[String(n),n.toFixed(1)+' 倍'] as const);
  return <section aria-label="阅读外观" className="min-w-0 text-foreground">
   <div role="group" aria-label="纸色" className="grid grid-cols-3 gap-2 pb-3">
-   {papers.map(({value,label,bg,ink})=><button type="button" key={value} aria-pressed={theme===value} onClick={()=>setTheme(value)}
+   {papers.map(({value,label})=><button type="button" key={value} aria-pressed={theme===value} onClick={()=>setTheme(value)}
      className={'inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary '+(theme===value?'border-primary ring-1 ring-primary':'border-border')}
-     style={{background:bg,color:ink}}>{theme===value&&<Check size={14} aria-hidden="true"/>}{label}</button>)}
+     style={{background:BOOK_PAPER_PALETTE[value].background,color:BOOK_PAPER_PALETTE[value].foreground}}>{theme===value&&<Check size={14} aria-hidden="true"/>}{label}</button>)}
   </div>
   {reflow?<><Group>
    <Choice label="正文字体" value={p.bookFont} onChange={controller.setBookFont} options={[[ 'serif','书籍衬线' ],[ 'system','系统无衬线' ]] as const}/>

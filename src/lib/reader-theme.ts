@@ -1,4 +1,9 @@
 export type ReaderTheme = 'light' | 'dark' | 'sepia';
+export const BOOK_PAPER_PALETTE = {
+  light: {background:'#fcfcfa',foreground:'#242424',scheme:'light'},
+  sepia: {background:'#f5efdf',foreground:'#433b2c',scheme:'light'},
+  dark: {background:'#171717',foreground:'#e8e8e5',scheme:'dark'},
+} as const;
 export function resolveReaderTheme(raw: unknown): ReaderTheme {
   const theme = raw && typeof raw === 'object' ? (raw as {theme?:unknown}).theme : null;
   return theme === 'dark' || theme === 'sepia' ? theme : 'light';

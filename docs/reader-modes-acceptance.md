@@ -102,3 +102,7 @@ The real Next production bundle passed both constructor identities, Mapping=2 / 
 - **笔记：** 指定独立本机应用的 `READER_QA_BASE` 后执行 `node scripts/qa/reader-note-persistence.mjs`。从保存到重开、从划线记录跳回原文，最后解压 Markdown ZIP 核对内容。
 - **查词：** `reader-lookup-basics.browser.mjs` 的 `runLookupBasicsQA(page, base, {scaledSpread:true})` 验证缩小后的实际字形与弹窗、触屏操作和 AI 离线保留词典。
 - **账户与本地词库：** `DEEPREADER_DISPOSABLE_QA=1 node scripts/qa/reader-basics.http.mjs http://127.0.0.1:PORT` 在独立测试实例验证重新登录后书签/词条/笔记仍在，英英、英中、西英、西中四个词典方向均返回正确语言，两个合成账号互不串数据。
+
+## 阅读纸色切换
+
+在合成阅读服务运行 `reader-theme.browser.mjs` 的 `runReaderThemeQA(page, base)`。打开笔记后在同一章反复切换日间、暖纸、夜间，再切到纵向、跳章与刷新。检查正文和纸边像素、正文字色，以及切换纸色时仍使用同一章节且保留原文位置。固定版式只改变书页外背景，不给出版物内容重新着色。
