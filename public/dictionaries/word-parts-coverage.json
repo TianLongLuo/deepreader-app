@@ -1,0 +1,31 @@
+{
+  "sources": [
+    "wiktionary-compact-2026-09-27",
+    "chinese-local-2026-09-27"
+  ],
+  "units": "distinct shipped lookup keys, not dictionary definitions or unique lemmas",
+  "en": {
+    "englishGlossKeys": 1026486,
+    "chineseGlossKeys": 400468,
+    "unique": 1155465,
+    "checked": 1151950,
+    "outsideLookupSyntax": 3515,
+    "semanticDirect": 39525,
+    "semanticViaLemma": 20011,
+    "formOnly": 239526,
+    "storyOnly": 9,
+    "noShownAnalysis": 852879
+  },
+  "es": {
+    "englishGlossKeys": 747170,
+    "chineseGlossKeys": 265028,
+    "unique": 750548,
+    "checked": 750434,
+    "outsideLookupSyntax": 114,
+    "semanticDirect": 6035,
+    "semanticViaLemma": 53913,
+    "formOnly": 546485,
+    "storyOnly": 0,
+    "noShownAnalysis": 144001
+  }
+}

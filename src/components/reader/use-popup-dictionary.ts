@@ -19,7 +19,7 @@ export function usePopupDictionary({workspaceId,userId,word,sourceLanguage,defin
   if(!headword||request.hit)return;
   const c=new AbortController();
   const params=new URLSearchParams({word:headword,language:sourceLanguage,definitionLanguage});
-  if(sourceLanguage==='en')params.set('includeWordPartsOnMiss','1');
+  params.set('includeWordPartsOnMiss','1');
   void readingRequest('/api/dictionary?'+params,{signal:c.signal})
    .then((entry:Dictionary)=>{
     if(c.signal.aborted)return;

@@ -7,7 +7,7 @@ export async function GET(req:Request){
   if(language!=='en'&&language!=='es')return Response.json({error:'Unsupported language'},{status:400});
   const word=(language==='es'?spanishDictionaryWordSchema:dictionaryWordSchema).safeParse(url.searchParams.get('word'));
   if(!word.success)return Response.json({error:'Invalid word'},{status:400});
-  const entry=await lookupDictionary(word.data,req.signal,language,'en');
+  const entry=await lookupDictionary(word.data,req.signal,language,'en',{wordParts:false});
   const parts=[...new Set(entry.meanings.flatMap(m=>m.partOfSpeech.split(/\s*\/\s*/)).filter(Boolean))].slice(0,8);
   return Response.json({parts},{headers:{'Cache-Control':'private, no-store'}});
  }catch(error){

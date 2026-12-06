@@ -1,0 +1,38 @@
+DeepReader Spanish learning index • version 1
+Offline surface → lemma/grammar evidence and separate lexical derivations.
+The adapted data (00.json.gz … ff.json.gz, lexicon.json.gz and manifest.json)
+are published under Creative Commons Attribution-ShareAlike 4.0 International:
+https://creativecommons.org/licenses/by-sa/4.0/
+Individual original sources retain their original licenses.
+
+MorphyNet v1: Khuyagbaatar Batsuren, Gábor Bella, Fausto Giunchiglia (2021);
+derived from Wiktionary contributors. CC BY-SA 3.0 Unported.
+https://github.com/kbatsuren/MorphyNet/tree/378144f64df58c78db5245af19d16a511ccecf3a
+https://aclanthology.org/2021.sigmorphon-1.5/
+https://creativecommons.org/licenses/by-sa/3.0/
+Spanish derivations pinned raw input:
+https://raw.githubusercontent.com/kbatsuren/MorphyNet/378144f64df58c78db5245af19d16a511ccecf3a/spa/spa.derivational.v1.tsv
+SHA-256: 1f1d98ec6ffa7ba1ef55dcae1db3d98931f749db5390c810887c71f80a20d519
+
+Wiktionary contributors (English Wiktionary), Wiktextract / Kaikki.org,
+Teal Dulcet / Compact Dictionaries (see project for attribution).
+Bundled Spanish slice: /dictionaries/wiktionary-compact-2026-09-27/manifest.json
+https://en.wiktionary.org/ , https://kaikki.org/ , https://gitlab.com/tdulcet/compact-dictionary
+Compact dictionary supplied under CC BY-SA 3.0: /dictionaries/CC-BY-SA-3.0.txt
+Chinese Wiktionary contributors via Kaikki.org / Wiktextract, CC BY-SA 4.0.
+https://zh.wiktionary.org/ , https://kaikki.org/zhwiktionary/
+Bundled Spanish slice: /dictionaries/chinese-local-2026-09-27/manifest.json
+Further credits and source details: /dictionaries/NOTICE.txt
+
+Changes: DeepReader parses only explicit, single-lemma grammatical relations;
+excludes lexical homographs/competitors; labels number, gender, tense etc.
+in Chinese and English; intersects witnessed derivations with compatible
+dictionary headwords/POS, productive affix families and spelling constraints;
+withholds non-transparent teaching cues. No suffix guessing. Spanish-only
+entries from the Chinese-glossed source supplement—not override—the first
+source. Compressed form shards and primary source fingerprints plus coverage
+counts and checksums are listed in manifest.json. Separately hand-reviewed
+Spanish teaching entries are not included in these files.
+
+To reproduce: download the exact Spanish TSV above and run
+python3 scripts/dictionaries/build-es-word-parts.py path/to/spa.derivational.v1.tsv --check

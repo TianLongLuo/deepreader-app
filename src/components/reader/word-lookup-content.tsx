@@ -2,6 +2,8 @@
 import {useEffect,useMemo,useState,type MouseEvent} from 'react';
 import {wordSpans} from '@/components/study/word-display';
 import {resolveWordParts} from '@/lib/word-parts/resolve';
+import {hasSemanticCue} from '@/lib/word-parts/display';
+import type {WordPartsGuide} from '@/lib/word-parts/types';
 import WordPartsNote from './word-parts-note';
 import DictionaryDisclosure from './dictionary-disclosure';
 import DictionaryFormNote from './dictionary-form-note';
@@ -16,6 +18,14 @@ import type {LookupPronunciation} from './use-lookup-pronunciation';
 import {FormattedText} from '@/components/ui/formatted-text';
 import type {ReadingSelection,ReadingEntry} from '@/types/reading-tools';
 
+function PartsSource({source,word,lang}:{source:WordPartsGuide['source'];word:string;lang:'en'|'es'}){
+ const url=source==='wiktionary'?'https://en.wiktionary.org/wiki/'+encodeURIComponent(word)+(lang==='es'?'#Spanish':'#English')
+  :source==='zhwiktionary'?'https://zh.wiktionary.org/wiki/'+encodeURIComponent(word)+'#西班牙語'
+  :source==='ecdict'?'https://github.com/skywind3000/ECDICT':null;
+ return url?<a className="underline" href={url} target="_blank" rel="noreferrer">{source==='ecdict'?'ECDICT':source==='zhwiktionary'?'中文 Wiktionary · 词形记录':'Wiktionary · 词形记录'}</a>
+  :source==='morphynet'?'MorphyNet':'本站编写';
+}
+
 export default function WordLookupContent({dictionaryCache,userId,workspaceId,documentId,aiEpoch,selection,entries,onSave,pronunciation}:{dictionaryCache?:DictionaryLookupCache;userId:string;workspaceId?:string|null;documentId:string;aiEpoch?:string;selection:ReadingSelection|null;entries:ReadingEntry[];pronunciation:Pick<LookupPronunciation,'notice'|'play'>;onSave:(kind:string,text:string,note?:string,location?:string)=>Promise<void>}){
  const {sourceLanguage,explanationLanguage,bilingualMode,readingLevel}=useReaderStore();
  const [contextRetry,setContextRetry]=useState(0);
@@ -23,8 +33,10 @@ export default function WordLookupContent({dictionaryCache,userId,workspaceId,do
  const definitionLanguage=bilingualMode?'zh':'en';
  const {dictionary,headword,lookupKey,pending:dictionaryPending,failure,retryDictionary}=usePopupDictionary(
   {workspaceId,userId,word,sourceLanguage,definitionLanguage},dictionaryCache);
- const verifiedParts=sourceLanguage==='en'&&dictionary?.sourceLanguage==='en'?dictionary.wordParts:undefined;
+ const verifiedParts=dictionary?.sourceLanguage===sourceLanguage?dictionary.wordParts:undefined;
  const guide=useMemo(()=>verifiedParts??resolveWordParts(word,sourceLanguage),[verifiedParts,word,sourceLanguage]);
+ const formOnly=guide&&!hasSemanticCue(guide,sourceLanguage)?guide.formOf:undefined;
+ const redundantForm=formOnly&&(dictionary?.definitionLemma===formOnly.lemma||dictionary?.formNote?.includes(formOnly.lemma));
  const wordStory=guide?.story?.[definitionLanguage==='zh'?0:1];
  const excerpt=useMemo(()=>wordSpans(context,word).map((part,i)=>part.highlight
   ?<mark key={i} className="rounded bg-primary/15 text-inherit">{part.text}</mark>:part.text),[context,word]);
@@ -72,7 +84,7 @@ export default function WordLookupContent({dictionaryCache,userId,workspaceId,do
     <button type="button" aria-label={saved?'已收藏':'收藏单词'} aria-pressed={saved} disabled={saved||saving} onClick={()=>void save()} className="grid size-11 place-items-center rounded-lg text-primary hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"><Star aria-hidden="true" size={19} fill={saved?'currentColor':'none'}/></button>
    </div>
   </div>
-  {guide&&<WordPartsNote key={lookupKey} guide={guide} word={headword} language={definitionLanguage}/>}
+  {guide&&!redundantForm&&<WordPartsNote sourceLanguage={sourceLanguage} key={lookupKey} guide={guide} word={headword} language={definitionLanguage}/>}
   {pronunciation.notice&&<p role="status" className="mb-2 text-xs text-muted-foreground">{pronunciation.notice}</p>}
   {notice&&<p role="status" className="mb-3 text-xs text-muted-foreground">{notice}</p>}
   <DictionaryDisclosure key={userId} userId={userId} summary={<>词典释义 · {bilingualMode?'中文':'英文'}{dictionary?.meanings.length===1&&dictionary.meanings[0].partOfSpeech?` · ${dictionary.meanings[0].partOfSpeech}`:''}</>}>
@@ -88,10 +100,10 @@ export default function WordLookupContent({dictionaryCache,userId,workspaceId,do
   </DictionaryDisclosure>
   <section aria-label="语境解析" className="mt-3 border-t border-border py-3"><h3 className="mb-2 text-xs font-medium text-muted-foreground">在这句话中</h3>{(answer?.answer||draft)&&<FormattedText text={answer?.answer||draft}/>} {contextBusy&&<p role="status" className="text-xs text-muted-foreground">正在结合上下文理解…</p>}{contextError&&<div role="alert" className="mt-2 text-sm">{contextError}<a className="ml-1 text-primary" href="/settings/ai">查看设置</a><button className="ml-2 text-primary" onClick={()=>setContextRetry(n=>n+1)}>重试</button></div>}</section>
   <details className="mt-3 text-sm"><summary className="cursor-pointer text-muted-foreground">查看原文</summary><blockquote className="mt-2 border-l-2 border-primary/30 pl-3 leading-6 text-muted-foreground [overflow-wrap:anywhere]">{excerpt}</blockquote></details>
-  <details className="mt-4 border-t border-border pt-3"><summary className="cursor-pointer text-xs text-muted-foreground">进一步理解</summary><div className="my-3 flex flex-wrap gap-2">{['例句','常见搭配','词根与词源','近义词辨析'].map(topic=><button key={topic} className="native-action" disabled={extraBusy} onClick={()=>void expand(topic)}>{sourceLanguage==='en'&&topic==='词根与词源'?'向 AI 问词源':topic}</button>)}</div>{(extraAnswer?.answer||extraDraft)&&<FormattedText text={extraAnswer?.answer||extraDraft}/>} {extraBusy&&<p role="status" className="text-xs text-muted-foreground">正在解析…</p>}{extraError&&<p role="alert" className="text-xs text-muted-foreground">{extraError}</p>}</details>
+  <details className="mt-4 border-t border-border pt-3"><summary className="cursor-pointer text-xs text-muted-foreground">进一步理解</summary><div className="my-3 flex flex-wrap gap-2">{['例句','常见搭配','词根与词源','近义词辨析'].map(topic=><button key={topic} className="native-action" disabled={extraBusy} onClick={()=>void expand(topic)}>{topic==='词根与词源'?'向 AI 问词源':topic}</button>)}</div>{(extraAnswer?.answer||extraDraft)&&<FormattedText text={extraAnswer?.answer||extraDraft}/>} {extraBusy&&<p role="status" className="text-xs text-muted-foreground">正在解析…</p>}{extraError&&<p role="alert" className="text-xs text-muted-foreground">{extraError}</p>}</details>
   {dictionary?.sourceUrl&&<p className="mt-4 text-xs text-muted-foreground"><a href={dictionary.sourceUrl} target="_blank" rel="noreferrer" className="hover:underline">{dictionary.source||'词典来源'}</a>{dictionary.licenseUrl&&<> · <a href={dictionary.licenseUrl} target="_blank" rel="noreferrer" className="hover:underline">许可</a></>}</p>}
   <footer className="word-lookup-footer mt-3 flex flex-wrap items-start gap-x-4 text-xs text-muted-foreground">
-  <details><summary className="cursor-pointer">来源与模型</summary><p className="mt-2">{dictionary?.attribution||dictionary?.source||'词典服务'} · {answer?.provider} {answer?.model}</p>{guide&&<p className="mt-1">构词来源：{guide.source==='wiktionary'?<a className="underline" href={'https://en.wiktionary.org/wiki/'+encodeURIComponent(headword)+'#English'} target="_blank" rel="noreferrer">Wiktionary · 词形记录</a>:guide.source==='morphynet'?'MorphyNet':'本站编写'} · <a className="underline" href="/dictionaries/word-parts-NOTICE.txt" target="_blank" rel="noreferrer">数据与许可</a></p>}{dictionary?.phoneticSource&&<p className="mt-1">音标：<a href={dictionary.phoneticSource.sourceUrl} target="_blank" rel="noreferrer" className="underline">{dictionary.phoneticSource.source}</a> · <a href={dictionary.phoneticSource.licenseUrl} target="_blank" rel="noreferrer" className="underline">许可</a></p>}</details>
+  <details><summary className="cursor-pointer">来源与模型</summary><p className="mt-2">{dictionary?.attribution||dictionary?.source||'词典服务'} · {answer?.provider} {answer?.model}</p>{guide&&<p className="mt-1">{formOnly?'词形来源：':'构词来源：'}<PartsSource source={guide.source} lang={sourceLanguage} word={formOnly?headword:guide.lemma}/>{!formOnly&&guide.formOf?.source&&<> · 词形：<PartsSource source={guide.formOf.source} lang={sourceLanguage} word={headword}/></>} · <a className="underline" href="/dictionaries/word-parts-NOTICE.txt" target="_blank" rel="noreferrer">数据与许可</a></p>}{dictionary?.phoneticSource&&<p className="mt-1">音标：<a href={dictionary.phoneticSource.sourceUrl} target="_blank" rel="noreferrer" className="underline">{dictionary.phoneticSource.source}</a> · <a href={dictionary.phoneticSource.licenseUrl} target="_blank" rel="noreferrer" className="underline">许可</a></p>}</details>
   {wordStory&&<details key={lookupKey} lang={definitionLanguage}>
    <summary>{definitionLanguage==='zh'?'词源趣闻':'Word story'}</summary>
    <p className="mt-1 leading-relaxed [overflow-wrap:anywhere]">{wordStory}</p>

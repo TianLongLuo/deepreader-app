@@ -30,13 +30,13 @@ export async function GET(req: Request) {
     try {
       entry = await lookupReaderDictionary(word.data, req.signal, language, definitionLanguage);
     } catch(error) {
-      if (!(error instanceof DictionaryError) || error.status !== 404 || language !== 'en' || params.get('includeWordPartsOnMiss') !== '1') throw error;
+      if (!(error instanceof DictionaryError) || error.status !== 404 || params.get('includeWordPartsOnMiss') !== '1') throw error;
       req.signal.throwIfAborted();
       const guide = await resolveIndexedWordParts(word.data,language);
       if(!guide) throw error;
       entry={word:word.data,sourceLanguage:language,definitionLanguage,meanings:[],definitionMissing:true,wordParts:guide};
     }
-    const wordParts = entry.wordParts && await personalizeFamilyOrder(entry.wordParts, user);
+    const wordParts = entry.wordParts && await personalizeFamilyOrder(entry.wordParts, user, undefined, language);
     req.signal.throwIfAborted();
     return NextResponse.json(wordParts ? {...entry,wordParts} : entry, {
       headers: { "Cache-Control": "private, no-store" },

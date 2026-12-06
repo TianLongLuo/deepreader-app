@@ -1,3 +1,19 @@
+DeepReader: English & Spanish word parts / 英西语构词与原形
+Full coverage report (English and Chinese gloss dictionaries deduplicated by source language):
+/dictionaries/word-parts-coverage.json
+A verified inflection, a semantic decomposition and a historical note are different evidence.
+An unauditable, ambiguous or simple word has no invented root.
+
+English extended derivations, compounds, reference forms, record-level source and licensing:
+/dictionaries/word-parts-en-extra/NOTICE.txt  ·  /dictionaries/word-parts-en-extra/manifest.json
+English lemma-only index, requiring independent unambiguous evidence:
+/dictionaries/word-parts-forms-v1/NOTICE.txt  ·  /dictionaries/word-parts-forms-v1/manifest.json
+Spanish lexical derivations and separately labelled inflections, including source and licensing:
+/dictionaries/word-parts-es/NOTICE.txt  ·  /dictionaries/word-parts-es/manifest.json
+Short bilingual editorial explanations by DeepReader are separate from these data packs.
+To reproduce the user-visible results: node_modules/.bin/tsx scripts/dictionaries/audit-bilingual-word-parts.ts --check
+
+Original English baseline index follows.
 DeepReader: offline English word parts / 英语构词线索
 Data file: /dictionaries/word-parts-en-v2.json.gz
 Changes by DeepReader: select, join, verify, filter and index word-level records

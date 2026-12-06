@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "sources": [
+    "wiktionary-compact-2026-09-27",
+    "chinese-local-2026-09-27"
+  ],
+  "languages": {
+    "en": {
+      "verified": 255561,
+      "chineseOnly": 7
+    }
+  },
+  "shards": {
+    "en-0.json.gz": {
+      "count": 16015,
+      "sha256": "c83123a7f79ba8c2f618e89f5c68e92e3818ef7f8e8d9c9b0f389fdb87808ee4",
+      "bytes": 112047
+    },
+    "en-1.json.gz": {
+      "count": 16008,
+      "sha256": "2002ace585e6142b095683d46e2f53a7fe4c1562574c33432e69431c6110654e",
+      "bytes": 111819
+    },
+    "en-2.json.gz": {
+      "count": 16081,
+      "sha256": "ef79db26ce6c201c86ea386c09600b79a1cf029dfb4b77d32226958f0b4f40b9",
+      "bytes": 112809
+    },
+    "en-3.json.gz": {
+      "count": 16360,
+      "sha256": "6258d10855f9eaaf8a7eb51b8d8680100a71b4f41f0f37985a0bde919412b03f",
+      "bytes": 114164
+    },
+    "en-4.json.gz": {
+      "count": 15759,
+      "sha256": "313bd0766a412cf34e262aa2faebe68bd7bf28b2ca8cff20341c9255f5e8e9b4",
+      "bytes": 110161
+    },
+    "en-5.json.gz": {
+      "count": 16038,
+      "sha256": "78e8b0d6d9754a03f9f63f7ca90fb62de448b0b54e93996bfac519cc3a907f14",
+      "bytes": 112023
+    },
+    "en-6.json.gz": {
+      "count": 16083,
+      "sha256": "f271023d4033ae79e0b3a4bd6e2b4453c73df2b6a7d4942546d1dbef3ffb9705",
+      "bytes": 112605
+    },
+    "en-7.json.gz": {
+      "count": 15665,
+      "sha256": "4eb0de4127b6d7a7e6aa28bb5ea99eecbbfdf55e1581aae56a7f8a0923953d24",
+      "bytes": 109904
+    },
+    "en-8.json.gz": {
+      "count": 15992,
+      "sha256": "319d1e2c3de082a43e0c88e9096dc2b5354a6637b67c8b2e49c6092996f3d593",
+      "bytes": 111733
+    },
+    "en-9.json.gz": {
+      "count": 15843,
+      "sha256": "83e009ca407628e59807b1a9f63334875090ea10ca2f35ba76acf4e2578ed575",
+      "bytes": 111004
+    },
+    "en-a.json.gz": {
+      "count": 15858,
+      "sha256": "116507f8be636a189a7305225e6bc26d3a5e01de59cc9db3248619578a1f99e7",
+      "bytes": 111153
+    },
+    "en-b.json.gz": {
+      "count": 15833,
+      "sha256": "a3f7e7e557b2431c4107b607356e79b3c674dc957c838d840a27af0dc62ad3a8",
+      "bytes": 110695
+    },
+    "en-c.json.gz": {
+      "count": 16031,
+      "sha256": "b2c3049f7eacaab113527382d7949f20e2567c002b9e76f28f683940a569c553",
+      "bytes": 112497
+    },
+    "en-d.json.gz": {
+      "count": 15901,
+      "sha256": "6cec003340cd129f44a4611fe1bd8fe968b05e00b3ea511970bdbfabc7b35071",
+      "bytes": 111165
+    },
+    "en-e.json.gz": {
+      "count": 16076,
+      "sha256": "3c47d5aa4522c50261723169bc64259887e4565a74b572f7aac2ac5f40f0f16c",
+      "bytes": 112874
+    },
+    "en-f.json.gz": {
+      "count": 16018,
+      "sha256": "1ddec47e0367c7ae20429f5f389eda3cd9c0e04cfda2970c4dff09e069579561",
+      "bytes": 111946
+    }
+  }
+}

@@ -11,8 +11,10 @@ export type WordPartsGuide = {
   lemma: string;
   parts: readonly WordPart[];
   meaning?: Gloss;
-  source: 'editorial'|'morphynet'|'wiktionary';
-  /** Historical notes are opt-in; an empty parts list means story only. */
+  source: 'editorial'|'morphynet'|'wiktionary'|'ecdict'|'zhwiktionary';
+  /** An attested surface → lemma relation, not a semantic decomposition. */
+  formOf?: {lemma:string;label:Gloss;source?:'ecdict'|'wiktionary'|'zhwiktionary'};
+  /** Historical notes are opt-in, separate from the main cue. */
   story?: Gloss;
 };
 export type Derivation = {base:string;affix:string;type:'prefix'|'suffix'};

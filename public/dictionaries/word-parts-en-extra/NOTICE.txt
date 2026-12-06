@@ -1,0 +1,50 @@
+DeepReader – full English dictionary audit and supplemental word-formation index
+No API, web search, model, or text of any book is used to build or serve this index.
+
+Sources and licenses
+English Wiktionary contributors via Wiktextract/Kaikki.org and Compact Dictionaries
+(Teal Dulcet); pinned compact-dictionary snapshot in
+../wiktionary-compact-2026-09-27/manifest.json; see ../NOTICE.txt.
+https://en.wiktionary.org/ • https://github.com/tdulcet/compact-dictionaries
+MorphyNet, Batsuren, Bella & Giunchiglia (2021), incorporating Wiktionary
+contributors' data; see ../morphynet-NOTICE.txt and ../word-parts-NOTICE.txt.
+Pinned source: https://raw.githubusercontent.com/kbatsuren/MorphyNet/378144f64df58c78db5245af19d16a511ccecf3a/eng/eng.derivational.v1.tsv
+SHA-256: 5920edacc1888b14464fc5cd96beea0a721221d56d1dc0e49de22f4c7c537c50
+Uses the existing English dictionary exclusion list (includes wordfreq data,
+see ../word-parts-NOTICE.txt, /frequency/NOTICE.txt).
+Original Wiktionary/MorphyNet: CC BY-SA 3.0 Unported. Combined adapted dataset:
+CC BY-SA 4.0 International: https://creativecommons.org/licenses/by-sa/4.0/
+Changes by DeepReader: evidence selection, compatible POS and spelling
+verification, exclusion, optional form normalization, sharding and compression.
+No endorsement implied.
+
+Build and audit, from repo root:
+  python3 scripts/dictionaries/build-en-supplement.py /path/to/eng.derivational.v1.tsv
+  python3 scripts/dictionaries/build-en-supplement.py /path/to/eng.derivational.v1.tsv --check
+
+Coverage means all headwords were considered, not a forced split for every
+word. Compare manifest counts for complete scan, retained guides, and form
+aliases; do not add form links to headwords and call that vocabulary size.
+Positive evidence:
+ - [base,label,n], n > 0: upstream TSV row n (1-indexed), parts of speech,
+   feasible spelling, and the modern headword's definition corroborate edge.
+ - [base,label,0]: the modern first sense itself explicitly identifies the
+   base in a semantic slot appropriate for this affix/compound. Example:
+   “Resistant to damage from fire” with fire + proof. Surface letters alone
+   never constitute evidence.
+ - String: dictionary-attested inflection or validated use of adverbial -ly;
+   maps to a lexical headword that has its own retained analysis.
+Ambiguous/obsolete/weak evidence, proper-name readings, malformed input,
+unhelpful standalone inflections and non-compositional senses abstain.
+Agent nouns in -er/-or require the base to remain evidenced in every
+supplied sense, not just a literal but unrepresentative first sense.
+legacy-agent-veto.json records prior MorphyNet agent heads whose supplied
+dictionary senses fail that test AND positively evidence another reading
+(e.g. a comparative adjective, unrelated verb, garment, animal, or clipping).
+A mere paraphrase in a specialized sense is not such evidence. This list is
+consulted for the legacy -er/-or edge only; the lexical entry still works.
+Verified compound constituents are teaching aids, not etymological claims.
+
+The first letter's Unicode code point modulo 16 selects the shard (hex).
+Each shard decompresses to {version:1,entries:{headword: row}} in UTF-8.
+Checksums, byte lengths, counts and source fingerprints are in manifest.json.

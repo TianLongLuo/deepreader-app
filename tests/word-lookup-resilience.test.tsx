@@ -382,3 +382,16 @@ it('explains a definitive dictionary miss after checking the lemma; retry is for
  expect(block.textContent).toContain('词库未找到这个词或其原形的释义。');
  expect(within(block).queryByRole('button',{name:'重试'})).toBeNull();
 });
+it('uses a Spanish guide without duplicating a lemma already printed with its definition',async()=>{
+ useReaderStore.setState({sourceLanguage:'es',bilingualMode:true});
+ const fetcher=vi.fn(async(url:string)=>url.startsWith('/api/dictionary?')?Response.json({
+  word:'tenemos',sourceLanguage:'es',definitionLanguage:'zh',definitionLemma:'tener',
+  meanings:[{partOfSpeech:'verb',definitions:[{definition:'有；拥有'}]}],
+  wordParts:{source:'wiktionary',lemma:'tener',parts:[],formOf:{lemma:'tener',label:['原形','Base form']}},
+ }):failed(503));
+ vi.stubGlobal('fetch',fetcher);render(view('tenemos','Lo tenemos.'));
+ await screen.findByText('有；拥有');expect(screen.getAllByText('tener')).toHaveLength(1);
+ expect(screen.queryByRole('group',{name:'构词'})).toBeNull();
+ expect(fetcher.mock.calls.some(([url])=>url.includes('language=es')&&url.includes('includeWordPartsOnMiss=1'))).toBe(true);
+ expect(screen.getByText(/Wiktionary · 词形记录/).getAttribute('href')).toContain('#Spanish');
+});

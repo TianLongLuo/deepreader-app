@@ -24,3 +24,8 @@ describe('private, optional anchor ordering',()=>{
   expect(await personalizeFamilyOrder(root,user,read)).toBe(root);
  });
 });
+it('never uses English review history to order a Spanish family',async()=>{
+ const read=vi.fn().mockResolvedValue([]);
+ await personalizeFamilyOrder(root,user,read,'es');
+ expect(read.mock.calls[0][0].where.sourceLanguage).toBe('es');
+});

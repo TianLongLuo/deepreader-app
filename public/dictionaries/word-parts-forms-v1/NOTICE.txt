@@ -1,0 +1,15 @@
+DeepReader English form links v1 — a surface → lemma is not a derivation.
+The first (0) source is the English Wiktionary compact dictionary distributed
+with this app: /dictionaries/wiktionary-compact-2026-09-27/manifest.json and
+/dictionaries/NOTICE.txt. Wiktionary contributors, via Wiktextract / Kaikki.org
+and Compact Dictionaries (Teal Dulcet); CC BY-SA 3.0 Unported:
+https://creativecommons.org/licenses/by-sa/3.0/
+The second (1) source is ECDICT by Linwei; MIT, see /dictionaries/ECDICT-LICENSE.txt
+and /dictionaries/chinese-local-2026-09-27/manifest.json.
+DeepReader changes: select single-lemma form-only entries, reject competing
+senses across sources, require an attested base, shard, and compress.
+Chinese-only spelling exceptions are reviewed individually. Per-shard hashes
+and counts: manifest.json. These adapted form-link data are distributed under
+CC BY-SA 4.0 International: https://creativecommons.org/licenses/by-sa/4.0/
+Rebuild: node_modules/.bin/tsx scripts/dictionaries/build-word-parts-form-links.ts
+Recheck: append --check. Neither step needs a network connection.

@@ -1,3 +1,4 @@
+import "./verify-word-parts-packs.mjs";
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {gunzipSync} from 'node:zlib';

@@ -61,13 +61,13 @@ function citationFor(headword:string,language:Language,definitions:DefinitionLan
  return {source:'本站中文 Wiktionary 西中词库',licenseUrl:chineseSources.license,sourceUrl:`https://zh.wiktionary.org/wiki/${encodeURIComponent(headword)}#西班牙語`,attribution:'中文维基词典贡献者 · CC BY-SA 4.0 · Kaikki.org / Wiktextract · 本站筛选与分片'};
 }
 // Machine consumers (POS and vocabulary sense identities) keep exact matching.
-export function lookupDictionary(word:string,signal?:AbortSignal,language:Language='en',definitionLanguage:DefinitionLanguage='en'){
- return lookup(word,signal,language,definitionLanguage,false);
+export function lookupDictionary(word:string,signal?:AbortSignal,language:Language='en',definitionLanguage:DefinitionLanguage='en',options:{wordParts?:boolean}={}){
+ return lookup(word,signal,language,definitionLanguage,false,options.wordParts!==false);
 }
 export function lookupReaderDictionary(word:string,signal?:AbortSignal,language:Language='en',definitionLanguage:DefinitionLanguage='en'){
  return lookup(word,signal,language,definitionLanguage,true);
 }
-async function lookup(rawWord:string,signal:AbortSignal|undefined,language:Language,definitionLanguage:DefinitionLanguage,allowLemma:boolean):Promise<DictionaryEntry>{
+async function lookup(rawWord:string,signal:AbortSignal|undefined,language:Language,definitionLanguage:DefinitionLanguage,allowLemma:boolean,includeWordParts=true):Promise<DictionaryEntry>{
  const word=dictionaryWordSchema.parse(rawWord);signal?.throwIfAborted();
  if(language!=='en'&&language!=='es')throw new DictionaryError('不支持的词库语言',400);
  if(definitionLanguage!=='en'&&definitionLanguage!=='zh')throw new DictionaryError('不支持的释义语言',400);
@@ -155,11 +155,8 @@ async function lookup(rawWord:string,signal:AbortSignal|undefined,language:Langu
  }
  // Word-parts are optional. A missing local enrichment file must not hide
  // the clicked word's definition, nor trigger an AI or network request.
- let wordParts: Dictionary['wordParts'];
- if (language==='en') {
-  wordParts=await resolveIndexedWordParts(word,language)??undefined;
-  signal?.throwIfAborted();
- }
+ const wordParts=includeWordParts?(await resolveIndexedWordParts(word,language)??undefined):undefined;
+ signal?.throwIfAborted();
  const glosses=(displayedGlosses??definitions).map(g=>{
   // Only suppress a redundant POS tag when the dictionary already labels
   // the whole group with that exact POS. Preserve embedded multi-POS entries.

@@ -83,3 +83,13 @@ it('does not inherit unrelated senses of a lemma for common prenominal Spanish f
  const data=await (await reader('dresses','en','en')).json();
  expect(JSON.stringify(data.meanings)).not.toMatch(/eosinophilia|drug (?:rash|reaction)/i);
 });
+
+it('uses Spanish evidence in either definition mode without turning conjugation into a root or replacing the selected word',async()=>{
+ for(const language of ['zh','en'] as const){
+  const entry=await (await reader('Tenemos','es',language)).json();
+  expect(entry).toMatchObject({word:'tenemos',sourceLanguage:'es',definitionLanguage:language,
+   wordParts:{lemma:'tener',parts:[],formOf:{lemma:'tener'}}});
+  const ambiguous=await (await reader('fui','es',language)).json();
+  expect(ambiguous.wordParts?.formOf).toBeUndefined();
+ }
+});

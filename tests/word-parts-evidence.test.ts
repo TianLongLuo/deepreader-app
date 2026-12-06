@@ -73,3 +73,19 @@ it('labels an attested adjective base without misleading spelling or assigning i
  }
  expect((await resolve('misconduct','en'))?.parts[1].gloss).toBeUndefined();
 });
+
+it('recognizes supplement compounds and verifies form-only English links independently of a derivational guide',async()=>{
+ const {resolveIndexedWordParts:resolve}=await import('@/server/reading-assistant/word-parts-index');
+ expect((await resolve('risk-free','en'))?.parts.map(p=>p.text)).toEqual(['risk','-free']);
+ const {englishFormLink}=await import('@/server/reading-assistant/word-parts-form-links');
+ expect(await englishFormLink('outbade')).toEqual(['outbid',1]); // Chinese-only reviewed spelling
+ expect(await englishFormLink('outriden')).toBeUndefined(); // noisy source-only spelling
+ expect(await englishFormLink('lives')).toBeUndefined(); // live vs life
+ expect(await resolve('outbade','es')).toBeNull();
+});
+
+it('removes ambiguous inherited agent edges without suppressing genuine relatives',async()=>{
+ const {resolveIndexedWordParts:r}=await import('@/server/reading-assistant/word-parts-index');
+ for(const word of ['tamper','lighter','sneaker','sneakers'])expect((await r(word,'en'))?.parts.some(p=>p.text==='-er')).not.toBe(true);
+ for(const word of ['classifiers','predictor']) expect((await r(word,'en'))?.parts.some(p=>p.kind==='suffix'),word).toBe(true);
+});

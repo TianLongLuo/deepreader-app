@@ -49,6 +49,7 @@ const stories: Readonly<Record<string,Gloss>>={
  bonus:['bonus 源自拉丁语中表示「好」的词；今天的「奖金」就是额外的奖励。','Bonus comes from a Latin word for “good”; today it can mean an extra reward.'],
 };
 const silent=new Set(('apple apples applesauce book books water waters table tables happy take took taken taking splash sushi company companies accompany understand understood understanding understandings business businesses busy corner corners relate late later butterfly butter only hardly barely rarely likely through went saw news many never yesterday together cupboard recover return').split(' '));
+export const isSuppressedEnglishSurface=(word:string)=>silent.has(word);
 const valid=(word:string)=>/^[a-z]{2,45}(?:-[a-z]{1,15})?$/.test(word);
 function reviewedGuide(lemma:string):WordPartsGuide|undefined{
  if(Object.hasOwn(stories,lemma))return {lemma,parts:[],source:'editorial',story:stories[lemma]};

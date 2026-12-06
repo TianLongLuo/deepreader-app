@@ -11,7 +11,7 @@ import type {LearningScope,SourceLanguage} from './types';
 export type DictionarySenseCandidate={id:string;lemma:string;pos:string;definition:string;datasetVersion:string};
 export function dictionarySenseId(datasetVersion:string,lemma:string,pos:string,definition:string){return createHash('sha256').update(JSON.stringify([datasetVersion,lemma.normalize('NFC'),pos,definition.normalize('NFC')])).digest('hex');}
 export async function dictionarySenseCandidates(lemma:string,language:SourceLanguage,signal?:AbortSignal):Promise<DictionarySenseCandidate[]>{
- try{const entry=await lookupDictionary(lemma,signal,language,'en'),version=entry.datasetVersion||'unknown';return entry.meanings.flatMap(m=>m.definitions.map(d=>({id:dictionarySenseId(version,lemma,m.partOfSpeech,d.definition),lemma,pos:m.partOfSpeech,definition:d.definition,datasetVersion:version}))).slice(0,24);}
+ try{const entry=await lookupDictionary(lemma,signal,language,'en',{wordParts:false}),version=entry.datasetVersion||'unknown';return entry.meanings.flatMap(m=>m.definitions.map(d=>({id:dictionarySenseId(version,lemma,m.partOfSpeech,d.definition),lemma,pos:m.partOfSpeech,definition:d.definition,datasetVersion:version}))).slice(0,24);}
  catch(error){signal?.throwIfAborted();if(error instanceof DictionaryError&&error.status===404||error instanceof z.ZodError)return [];throw error;}
 }
 const sourceWhere=(scope:LearningScope)=>({...scope,readingEntry:{userId:scope.userId,kind:'word',document:{workspaceId:scope.workspaceId}}});

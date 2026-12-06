@@ -1,0 +1,86 @@
+{
+  "dictionaryEntriesScanned": 1026486,
+  "explicitGlossHeadwords": 13059,
+  "formAliases": 18026,
+  "headwords": 45511,
+  "legacyAgentVeto": {
+    "entries": 13,
+    "file": "legacy-agent-veto.json",
+    "sha256": "621b31e509052b1c0a62ecc25126657ce1d5677a1ca76e6f1eea91e10b3f946e"
+  },
+  "morphynetHeadwords": 32452,
+  "morphynetTargetsAudited": 205149,
+  "newSurfaces": 63158,
+  "shards": {
+    "0.json.gz": {
+      "bytes": 35766,
+      "sha256": "0c0008337d1ce7a4638f049ffe254b5fb6ad0389cb5da50cd339cdd9878b406c"
+    },
+    "1.json.gz": {
+      "bytes": 30567,
+      "sha256": "c6533301c8ca319374e5405c6e676779f62d6c4f8c32a81e78ef5180d5a42265"
+    },
+    "2.json.gz": {
+      "bytes": 66637,
+      "sha256": "ee4a9dc629eb11b6d341b0c2559a0b47ed15f726c757845aea747adfa7520633"
+    },
+    "3.json.gz": {
+      "bytes": 79089,
+      "sha256": "cdd9c6f34cf87f41ea3fb2d987e240a971af379a95fb0ae29f42b80bdad03fb9"
+    },
+    "4.json.gz": {
+      "bytes": 41406,
+      "sha256": "53cc648095685ec723fea22425e7e26e389e3d97c44ddf5a1283248ec9fb24d3"
+    },
+    "5.json.gz": {
+      "bytes": 87851,
+      "sha256": "80f8af7e0d86133d42c67724cf777ac9578f6619c880ad077c3ca0ad62a4fd1d"
+    },
+    "6.json.gz": {
+      "bytes": 17628,
+      "sha256": "ae69b560a2c92371acbb88d51aed797a0bbf0d81b9cd6716b264a63486282427"
+    },
+    "7.json.gz": {
+      "bytes": 13985,
+      "sha256": "db7f5a7a4320cd81802928762599ccdb7a357b8e40dcbd307fe918845f47de6c"
+    },
+    "8.json.gz": {
+      "bytes": 11327,
+      "sha256": "80b832538a91cfafdc9181347f4613abd66df4791dc8884e415ac1fd3c8279ce"
+    },
+    "9.json.gz": {
+      "bytes": 20284,
+      "sha256": "7134a8e1d6bce37c388e4d8a00c9b9a3fba429e27527680dd8ea4508e16789cb"
+    },
+    "a.json.gz": {
+      "bytes": 2952,
+      "sha256": "532eb05178c99059a7de6eb82381b3692b53718e81954698afcb7885dee194e9"
+    },
+    "b.json.gz": {
+      "bytes": 1858,
+      "sha256": "a5152a7c33959470f0e54c7ea7b62606fdcb0d04e0a447cdcac3b39f0e75b9cb"
+    },
+    "c.json.gz": {
+      "bytes": 7612,
+      "sha256": "a9d312a15e2de4b7c00ae39f18e9a436b72f18231efc8992cc1ae36366e6a062"
+    },
+    "d.json.gz": {
+      "bytes": 49529,
+      "sha256": "541ed1f59b306e20afde9b68a1e28e2d7e702c7ef08da3f196c5bd62bc2db1d7"
+    },
+    "e.json.gz": {
+      "bytes": 71776,
+      "sha256": "12e980663df557c23c57182da58b47e8a2f369c0d5bdeeaa863b4f2eaecd2ea9"
+    },
+    "f.json.gz": {
+      "bytes": 22792,
+      "sha256": "362b185bd8a454168439cd55d2b796989cd33592bb50a0fe198161fcf601a9ee"
+    }
+  },
+  "sourceSha256": {
+    "legacyDecompressed": "1dd29ebd6cbae330ce88ddacf1d9417c7642847a3b2dd31a5f2d659754376de6",
+    "morphynet": "5920edacc1888b14464fc5cd96beea0a721221d56d1dc0e49de22f4c7c537c50",
+    "wiktionaryManifest": "eaab26c9dd6001c1a414c3fe077a73adcaf86d0e6efcda6ff36f7bd5b4605776"
+  },
+  "version": 1
+}
