@@ -17,7 +17,7 @@ const components: Record<string, Gloss> = {
   'com-':['共同；一起','together'], 'con-':['共同；一起','together'],
   'con-:intensive':['这里加强动词意义','here it strengthens the verb'],
   'contra-':['相反；相对','against; opposite'], 'de-:out':['偏离原状','out of the usual state'],
-  'de-:remove':['除去','remove'], 'de-:undo':['拆除；逆转','undo; take apart'],
+  'de-:complete':['彻底','thoroughly'], 'de-:remove':['除去','remove'], 'de-:undo':['拆除；逆转','undo; take apart'],
   'di-':['分开；转开','apart; aside'], 'dis-':['分开；离开','apart; away'],
   'dis-:not':['不','not'], 'en-':['使成为；使实行','put into effect'], 'dis-:undo':['取消；失去','reverse; take away'], 'e-':['向外（ex- 的变体）','out (a form of ex-)'],
   'endo-':['内部','inside'], 'ex-':['向外','out; outward'], 'homo-':['相同','same'],
@@ -27,13 +27,13 @@ const components: Record<string, Gloss> = {
   'kilo-':['千','one thousand'], 'mega-':['大；强','large; strong'], 'mis-':['错误地','wrongly'],
   'mono-':['一；单一','one'], 'multi-':['多','many'], 'op-':['对着；反对（ob- 的变体）','against (a form of ob-)'],
   'over-':['过度','too much'], 'over-:replace':['在原有内容上覆盖','over existing material'],
-  'peri-':['环绕；绕过','around'], 'post-':['在…之后','after'], 'pre-':['预先；在…之前','before'],
+  'peri-':['环绕；绕过','around'], 'post-':['在…之后','after'], 'pre-':['提前','before'],
   'pro-':['向前','forward'], 're-':['重新；再','again'], 're-:back':['回；向后','back'],
   'retro-':['往回；向后','backward'], 'sub-':['在…之下','under'], 'sub-:away':['从中减去','away from'],
   'sup-':['向下（sub- 的变体）','down (a form of sub-)'], 'super-':['在…上方','over; above'],
   'sym-':['一起（syn- 的变体）','together (a form of syn-)'], 'syn-':['一起；同时','together'],
   'trans-':['跨越；从一处到另一处','across; from one place to another'],
-  'tri-':['三','three'], 'un-':['不；非','not'], 'uni-':['一；同一','one'],
+  'tri-':['三','three'], 'un-':['不','not'], 'uni-':['一；同一','one'],
   '-ability':['可…的性质（-able 的名词形式）','ability or quality (noun form of -able)'],
   '-able':['可…的','able to be'], '-al':['与…有关的','relating to'], '-ar':['具有…特点的','having the character of'],
   '-ary':['具有…性质的','having the character of'], '-ate':['构成动词','forms a verb'],
@@ -43,7 +43,7 @@ const components: Record<string, Gloss> = {
   '-ibility':['可…的性质（-ible 的名词形式）','ability or quality (noun form of -ible)'],
   '-ible':['可…的','able to be'], '-ic':['与…有关的','relating to'], '-ical':['与…有关的','relating to'],
   '-ile':['具有…特性的','having the quality of'], '-ility':['性质（-ile 的名词形式）','quality (noun form corresponding to -ile)'],
-  '-ion':['动作；过程或结果','action, process, or result'], '-ist':['从事…的人','a person who does or studies'],
+  '-ity':['性质','quality'], '-ion':['动作；过程或结果','action, process, or result'], '-ist':['从事…的人','a person who does or studies'],
   '-ition':['行为或结果','action or result'], '-ive':['有…作用的；倾向…的','serving or tending to'],
   '-ivity':['性质（-ive 的名词形式）','quality (noun form corresponding to -ive)'],
   '-ize':['使成为；使发生','make or bring about'], '-ful':['充满…的；有…的','full of; having'], '-ness':['状态或性质','state or quality'], '-less':['没有…的','without'], '-ment':['行为或结果','action or result'],
@@ -71,6 +71,10 @@ const components: Record<string, Gloss> = {
 };
 
 const baseLabels: Readonly<Record<string, Gloss>> = {
+  abandon:['抛下','leave behind'], adjust:['调节','alter to fit'], accomplish:['完成','carry out'],
+  accessible:['进得去、用得上','reachable; usable'], hesitate:['犹豫','hold back'], displace:['挪开','move out of place'],
+  encourage:['鼓劲','give courage'], recruit:['招募','enlist'],
+  tone:['音调','tone'], deaf:['听不见的','unable to hear'],
   volunteer:['志愿者；自愿参与','volunteer; offer freely'], voluntary:['自愿的','done by choice'],
   spectacle:['景象；这里含词根 spect（看）','striking sight; contains spect (look)'],
   structure:['结构（含 struct，建造）','structure (struct: build)'], position:['位置（pos：放置）','position (pos: place)'],
@@ -95,6 +99,13 @@ for (const [forms, gloss, headwords] of rootFamilies) {
 }
 
 const stories: Readonly<Record<string, Gloss>> = {
+  // AHD entries for devastate/vast/waste and Collins (devastate: intensive de-).
+  // https://www.ahdictionary.com/word/search.html?q=devastate
+  // https://www.collinsdictionary.com/us/dictionary/english/devastate
+  devastation:['拉丁语 vastus 指荒芜；现代 vast 通常指广阔。','Latin vastus meant desolate; modern vast usually means immense.'],
+  devastate:['这里的 vast 保留拉丁语「荒芜」的旧义。现代 vast 指「广阔的」；devastate 也可形容感情上受到重创。','This root recalls desolate land, not the modern sense of vast (immense). Devastate can also mean to shatter someone emotionally.'],
+  // https://dictionary.cambridge.org/dictionary/english/tone-deaf
+  'tone-deaf':['字面是分不清音高；比喻察觉不到他人的感受或当下的气氛。','Literally about pitch; figuratively, insensitive to how others feel or what the situation calls for.'],
   // Cf. Latin spectaculum and its spectacul- stem: https://logeion.uchicago.edu/spectaculum
   // and https://www.etymonline.com/word/spectacular . Our examples/notes are editorial.
   spectacular:['词基是 spectacle（引人注目的景象）。在 -ar 前用拉丁词干形式 spectacul-；不是 spect 加上一个通用的 -acular。','The base is spectacle, a striking sight. Before -ar it takes the Latin stem form spectacul-; -acular is not a general suffix to reuse.'],

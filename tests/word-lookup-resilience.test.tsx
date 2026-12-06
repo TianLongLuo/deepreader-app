@@ -96,7 +96,7 @@ it.each([
  expect(highlight?.parentElement?.textContent).toBe(context);
 });
 
-it('keeps the bonuses learning cue by the headword, independent of pronunciation, dictionary disclosure and AI',async()=>{
+it('puts the optional bonuses story at the very bottom without reserving headword space, independently of dictionary and AI',async()=>{
  useReaderStore.setState({sourceLanguage:'en',bilingualMode:true});
  const fetcher=vi.fn(async(url:string)=>url.startsWith('/api/dictionary?')
   ?Response.json({word:'bonuses',phonetic:'/ˈboʊnəsɪz/',meanings:[{partOfSpeech:'noun',definitions:[{definition:'奖金'}]}]})
@@ -107,12 +107,12 @@ it('keeps the bonuses learning cue by the headword, independent of pronunciation
  await screen.findByRole('alert');
  const summary=screen.getByText(/^词典释义 · 中文/);
  fireEvent.click(summary);
- const note=screen.getByRole('group',{name:'构词'});
- expect(note.lang).toBe('zh');
- expect(note.textContent).toMatch(/奖金/);
- expect(note.closest('details')).toBeNull();
- expect(ipa.compareDocumentPosition(note)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
- expect(note.compareDocumentPosition(summary)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+ expect(screen.queryByRole('group',{name:'构词'})).toBeNull(); // a story alone needs no headword row
+ const story=screen.getByText('词源趣闻').closest('details')!;
+ expect(story.lang).toBe('zh');expect(story.open).toBe(false);
+ expect(ipa.compareDocumentPosition(summary)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+ expect(screen.getByText('来源与模型').compareDocumentPosition(story)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+ fireEvent.click(screen.getByText('词源趣闻'));expect(story.open).toBe(true);expect(story.textContent).toMatch(/奖金/);
  expect(screen.getByRole('heading',{name:'Bonuses'}).lang).toBe('en');
  expect(screen.getByRole('button',{name:'朗读单词'})).toBeTruthy();
  expect(screen.getByRole('button',{name:'收藏单词'})).toBeTruthy();
@@ -189,8 +189,8 @@ it('keeps a stand-alone word story closed and clears it when the selected word c
   ?Response.json({word:'inkwell',sourceLanguage:'en',meanings:[],wordParts:{lemma:'inkwell',source:'editorial',parts:[],story:['墨水趣闻','A little ink story.']}})
   :failed(503));
  const page=render(view('inkwell','An inkwell.'));
- const note=await screen.findByRole('group',{name:'Word parts'});
- const summary=within(note).getByText('Word story');
+ const summary=await screen.findByText('Word story');
+ expect(screen.queryByRole('group',{name:'Word parts'})).toBeNull();
  const detail=summary.closest('details')!;
  expect(detail.open).toBe(false);fireEvent.click(summary);expect(detail.open).toBe(true);
  expect(detail.textContent).toContain('A little ink story.');
@@ -198,6 +198,23 @@ it('keeps a stand-alone word story closed and clears it when the selected word c
  expect(screen.queryByText('A little ink story.')).toBeNull();
  page.rerender(view('inkwell','An inkwell.'));
  expect((await screen.findByText('Word story')).closest('details')?.open).toBe(false);
+});
+
+it('keeps the etymology footer independent of the top root family and resets it when the selected language changes',()=>{
+ useReaderStore.setState({sourceLanguage:'en',bilingualMode:true});
+ const fetcher=vi.fn(()=>new Promise<Response>(()=>{}));vi.stubGlobal('fetch',fetcher);
+ render(view('devastation','A town saw devastation.'));
+ const top=screen.getByRole('group',{name:'构词'}), story=screen.getByText('词源趣闻').closest('details')!;
+ expect(top.contains(story)).toBe(false);
+ expect(story.compareDocumentPosition(top)&Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+ expect(story.parentElement?.lastElementChild).toBe(story);expect(story.open).toBe(false);
+ fireEvent.click(within(top).getByRole('button'));expect(story.open).toBe(false);
+ expect(top.textContent).not.toMatch(/拉丁语 vastus/);
+ fireEvent.click(screen.getByText('词源趣闻'));expect(story.open).toBe(true);
+ expect(fetcher).toHaveBeenCalledTimes(2);
+ act(()=>useReaderStore.setState({bilingualMode:false}));
+ expect(screen.getByText('Word story').closest('details')?.open).toBe(false);
+ expect(screen.queryByText('词源趣闻')).toBeNull();
 });
 
 it.each(['-s','-ed','-ing','-ly'])('omits a dictionary guide that only labels routine grammar (%s)',async(suffix)=>{
@@ -224,8 +241,9 @@ it('honors the matched server’s family order and shows up to five examples wit
  vi.stubGlobal('fetch',fetcher);render(view('Constructing','Constructing a house.'));
  await act(async()=>{release();await wait;});
  const note=screen.getByRole('group',{name:'Word parts'});
- expect(within(note).getByText('construct')).toBeTruthy();
+ expect(within(note).queryByText('construct',{exact:true})).toBeNull(); // keep the lemma in details, not the compact line
  fireEvent.click(within(note).getByRole('button',{name:/struct/}));
+ expect(within(note).getByText('construct',{exact:true})).toBeTruthy();
  expect(within(note).getAllByRole('listitem').map(item=>item.textContent?.split(' ')[0])).toEqual(family.slice(0,5).map(item=>item.word));
  expect(fetcher).toHaveBeenCalledTimes(2);
 });

@@ -2,6 +2,23 @@
 // to strip strings. Empty pieces mark family examples that need no guide themselves.
 export type RootEntry = readonly [lemma: string, pieces: string, zh: string, en: string];
 export const rootEntries: readonly RootEntry[] = [
+  // These words share Latin vastus, not the modern English meaning “very large”.
+  ['devastation', 'de-:complete vast:latin -ation', '毁成一片荒芜', 'land laid waste'],
+  ['devastate', 'de-:complete vast:latin -ate', '彻底摧毁', 'lay waste'],
+  ['vast', '', '广阔的', 'immense'],
+  ['waste', '', '荒地', 'wasteland'],
+
+  // Give opaque free stems a concrete gloss; the ending does not explain the noun.
+  ['abandonment', 'abandon -ment', '扔下不管', 'leaving something behind'],
+  ['adjustment', 'adjust -ment', '调到合适', 'a change to make something fit'],
+  ['accomplishment', 'accomplish -ment', '做成的事', 'something achieved'],
+  ['accessibility', 'accessible -ity', '进入或使用有多容易', 'how easy something is to reach or use'],
+  ['hesitation', 'hesitate -ion', '迟疑片刻', 'a pause before acting'],
+  ['displacement', 'displace -ment', '离开原来的位置', 'being moved out of place'],
+  ['encouragement', 'encourage -ment', '给人继续的勇气', 'support that helps someone keep going'],
+  ['recruitment', 'recruit -ment', '把新人招进来', 'bringing new people in'],
+
+  ['tone-deaf', 'tone deaf', '辨不出音高', 'unable to distinguish pitches'],
   ['inspect', 'in- spect', '仔细检查', 'examine closely'],
   ['inspection', 'in- spect -ion', '检查；视察', 'a close examination'],
   ['inspector', 'in- spect -or', '检查员', 'someone who checks things'],
@@ -82,7 +99,7 @@ export const rootEntries: readonly RootEntry[] = [
   ['predict', 'pre- dict', '预测；预言', 'say what is likely to happen'],
   ['prediction', 'pre- dict -ion', '预测；预言', 'a statement about what will happen'],
   ['predictable', 'pre- dict -able', '可预料的', 'easy to see coming'],
-  ['unpredictable', 'un- pre- dict -able', '难以预测的', 'not easy to see coming'],
+  ['unpredictable', 'un- pre- dict -able', '事先说不准', 'no telling in advance'],
   ['predictive', 'pre- dict -ive', '用于预测的', 'useful for saying what may happen'],
   ['contradict', 'contra- dict', '反驳；与…矛盾', 'say the opposite or be inconsistent with'],
   ['contradictory', 'contra- dict -ory', '相互矛盾的', 'stating or implying things that cannot both be true'],

@@ -1,44 +1,88 @@
-import {useId,useState} from 'react';
-import {ChevronDown} from 'lucide-react';
-import type {WordPartsGuide} from '@/lib/word-parts/types';
+import {useId,useLayoutEffect,useRef,useState} from 'react';
+import {ChevronRight} from 'lucide-react';
+import type {WordPart,WordPartsGuide} from '@/lib/word-parts/types';
 
 type Props={guide:WordPartsGuide;word:string;language:'zh'|'en'};
 
-export default function WordPartsNote({guide,word,language}:Props){
- const [openRoot,setOpenRoot]=useState<number|null>(null);
- const familyPanel=useId();
- const zh=language==='zh',i=zh?0:1;
- // Older dictionary responses may contain a plain inflection. A story can
- // still stand on its own; a routine ending alone adds no useful reading cue.
- const affixes=guide.parts.filter(part=>part.kind!=='base');
- const grammarOnly=affixes.length>0&&affixes.every(part=>part.kind==='suffix'&&/^-?(s|es|ed|d|ing|ly)$/i.test(part.text));
- const parts=grammarOnly?[]:guide.parts;
- if(!parts.length&&!guide.story?.[i])return null;
+// These endings mark grammatical categories; -less, -able, -phobia, etc.
+// change the meaning and keep their gloss. Never segment a word here.
+const nominal=new Set(['-ion','-tion','-ation','-ition','-ment','-ity','-ness']);
+const isNominal=(p:WordPart)=>p.kind==='suffix'&&nominal.has(p.text);
+const shortLabels:ReadonlyMap<string,string>=new Map([
+ ['预先；在…之前','提前'],['不；非','不'],['说；讲','说'],['建造；搭建','建造'],
+ ['向内；进入','向内'],['重新；再','再'],['搬运；携带','搬运'],['跨越；从一处到另一处','跨越'],
+ ['说；讲述','说'],['回；向后','向后'],['共同；一起','共同'],['可…的','可…'],
+ ['across; from one place to another','across'],['say; speak','say'],['look; watch','look'],
+]);
+function shortGloss(part:WordPart,i:0|1){
+ if(isNominal(part))return '';
+ const gloss=part.gloss?.[i]??'';
+ return shortLabels.get(gloss)??gloss;
+}
 
- return <div role="group" aria-label={zh?'构词':'Word parts'} lang={language} className="mt-0.5 text-sm leading-snug text-muted-foreground [overflow-wrap:anywhere]">
-  {parts.length>0&&<div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-   {parts.map((part,n)=>{
-    const chip=(part.family?.length??0)>=3;
-    const gloss=part.gloss?.[i];
-    return <span key={n} className="inline-flex min-w-0 max-w-full items-baseline gap-x-1.5">
-     {n>0&&<span aria-hidden="true" className="shrink-0 text-xs">+</span>}
-     {chip?<button type="button" title={zh?'查看同根词':'Show related words'} aria-label={zh?`${part.kind==='root'?'词根 ':''}${part.text}${gloss?'（'+gloss+'）':''} · 同根词`:`${part.kind==='root'?'Root ':''}${part.text}${gloss?' ('+gloss+')':''} · Related words`}
-      aria-expanded={openRoot===n} aria-controls={familyPanel+'-'+n} onClick={()=>setOpenRoot(openRoot===n?null:n)}
-      className={`inline-flex min-h-7 max-w-full items-center gap-1 rounded-md text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [@media(pointer:coarse)]:min-h-11 ${part.kind==='root'?'bg-primary/10 px-1.5 text-primary hover:bg-primary/15':'text-muted-foreground hover:text-foreground'}`}>
-      <span><strong lang="en" className={part.kind==='root'?'font-semibold':'font-medium text-foreground underline decoration-dotted decoration-muted-foreground/65 underline-offset-4'}>{part.text}</strong>{gloss&&<> <span>{gloss}</span></>}</span>
-      <ChevronDown aria-hidden="true" size={13} className={openRoot===n?'shrink-0 rotate-180':'shrink-0'}/>
-     </button>:<span className="min-w-0 max-w-full"><span lang="en" className={part.kind==='base'?'font-medium text-foreground':'font-medium'}>{part.text}</span>{gloss&&<> <span>{gloss}</span></>}</span>}
-    </span>;
-   })}
-   {guide.meaning?.[i]&&<span className="min-w-0 max-w-full"><span aria-hidden="true">→ </span>{guide.meaning[i]}</span>}
-   {guide.lemma!==word&&!parts.some(part=>part.text===guide.lemma)&&<span className="text-xs">{zh?'（原形：':'(lemma: '}<span lang="en">{guide.lemma}</span>{zh?'）':')'}</span>}
-  </div>}
-  {parts.map((part,n)=>part.family&&part.family.length>=3&&
-   <div key={n} id={familyPanel+'-'+n} hidden={openRoot!==n}>
-    {openRoot===n&&<ul aria-label={zh?'同根词':'Related words'} className="mt-1.5 mb-2 space-y-1 border-s-2 border-primary/25 ps-3">
-     {part.family.slice(0,5).map(item=><li key={item.word}><span lang="en" className="font-medium text-foreground">{item.word}</span>{' '}<span>{item.gloss[i]}</span></li>)}
-    </ul>}
+export default function WordPartsNote({guide,word,language}:Props){
+ const [open,setOpen]=useState(false);
+ const panel=useId(),zh=language==='zh',i=zh?0:1;
+ const {parts,meaning}=guide;
+ const triggerRef=useRef<HTMLButtonElement>(null);
+ // Compare the actual rendered text, not the window width: a resizable popover,
+ // CJK fallback fonts and system text zoom change which version really fits.
+ useLayoutEffect(()=>{
+  const el=triggerRef.current;
+  if(!el||!meaning?.[i])return;
+  const chain=el.querySelector<HTMLElement>('.wp-chain'),takeaway=el.querySelector<HTMLElement>('.wp-meaning');
+  if(!chain||!takeaway)return;
+  let width=-1;
+  function fit(){
+   if(!el||!chain||!takeaway||!el.clientWidth)return;
+   width=el.clientWidth;
+   for(const density of ['full','concise','core','minimal']){
+    el.dataset.density=density;
+    if(chain.scrollWidth<=chain.clientWidth+1&&takeaway.scrollWidth<=takeaway.clientWidth+1)break;
+   }
+  }
+  fit();
+  const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(()=>{if(el.clientWidth!==width)fit();});
+  observer?.observe(el); document.fonts?.addEventListener?.('loadingdone',fit);
+  return ()=>{observer?.disconnect();document.fonts?.removeEventListener?.('loadingdone',fit);};
+ },[guide,meaning,i]);
+ const modifiers=parts.filter(p=>p.kind==='suffix'||p.kind==='prefix');
+ const routine=modifiers.length>0&&modifiers.every(p=>p.kind==='suffix'&&/^-?(s|es|ed|d|ing|ly)$/i.test(p.text))
+  &&!parts.some(p=>p.kind==='root');
+ const bareBoundary=!meaning&&!parts.some(p=>(p.kind==='base'||p.kind==='root')&&(p.gloss?.[i]||p.family?.length))
+  &&modifiers.length>0&&modifiers.every(isNominal);
+ const label=zh?'构词':'Word parts';
+ if(!parts.length||routine||bareBoundary)return null;
+ const main=parts.find(p=>p.kind==='root')??parts.find(p=>p.kind==='base'&&p.family?.length)??parts.find(p=>p.kind==='base');
+ const families=parts.filter(p=>p.family?.length);
+ const lemma=guide.lemma!==word&&!parts.some(p=>p.text===guide.lemma)?guide.lemma:'';
+ const expandable=Boolean(meaning?.[i]||families.length||lemma||parts.some(isNominal));
+ const chain=<>{parts.map((p,n)=>{
+  const gloss=shortGloss(p,i);
+  const archaic=zh&&gloss.endsWith('（古义）');
+  return <span key={n} className={p===main?'wp-primary-part':'wp-other-part'}>{n>0&&<span className="wp-plus"> + </span>}
+   {p===main?<strong lang="en">{p.text}</strong>:<span lang="en">{p.text}</span>}
+   {gloss&&<span className={p===main?'wp-anchor-gloss':'wp-modifier-gloss'}> {archaic?<>{gloss.slice(0,-4)}<sup className="wp-historic">古义</sup></>:gloss}</span>}
+  </span>;
+ })}</>;
+ const line=<>
+  <span className="wp-chain">{chain}</span>
+  {meaning?.[i]&&<span className="wp-meaning"><span aria-hidden="true"> → </span>{meaning[i]}</span>}
+ </>;
+ return <div role="group" aria-label={label} lang={language} className="word-parts-note">
+  {expandable?<button type="button" ref={triggerRef} className="wp-trigger" onClick={()=>setOpen(!open)}
+   aria-expanded={open} aria-controls={panel}
+   aria-label={parts.map(p=>[p.text,shortGloss(p,i)].filter(Boolean).join(' ')).join(' + ')+(meaning?.[i]?' → '+meaning[i]:'')+' · '+(zh?'构词详情':'Word details')}>
+   {line}<ChevronRight size={13} aria-hidden="true" className="wp-chevron"/>
+  </button>:<div className="wp-static">{line}</div>}
+  {expandable&&<div hidden={!open} id={panel} className="wp-panel">{open&&<>
+   <p className="wp-full-chain" data-repeats={Boolean(families.length&&!lemma)}>{parts.map((p,n)=><span key={n}>{n>0&&' + '}<b lang="en">{p.text}</b>{' '}{isNominal(p)?(zh?'名词':'noun'):p.gloss?.[i]}</span>)}
+    {meaning?.[i]&&<> → {meaning[i]}</>}{lemma&&<> · {zh?'原形：':'lemma: '}<span lang="en">{lemma}</span></>}
+   </p>
+   {families.map((p,n)=><div key={n} className="wp-family">
+    <span className="wp-family-label">{zh?'同根联想':'Word family'}{families.length>1&&<> · <span lang="en">{p.text}</span></>}</span>{' '}
+    <ul role="list" aria-label={zh?'同根词':'Related words'}>{p.family!.slice(0,5).map(item=><li key={item.word}><b lang="en">{item.word}</b>{' '}{item.gloss[i]}</li>)}</ul>
    </div>)}
-  {guide.story?.[i]&&<details className="mt-0.5 text-xs"><summary className="w-fit cursor-pointer rounded py-1.5 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3">{zh?'词源趣闻':'Word story'}</summary><p className="max-w-prose pb-1 leading-relaxed">{guide.story[i]}</p></details>}
+  </>}</div>}
  </div>;
 }

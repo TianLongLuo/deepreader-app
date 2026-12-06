@@ -82,6 +82,39 @@
  .word-lookup-scroll::-webkit-scrollbar { display:none; }
 }
 
+/* A word hint is part of the reading typography, not a second toolbar.
+   Adapt to the resizable popup, not the device's screen width. */
+.word-parts-note { min-width:0; margin-block:1px 2px; color:hsl(var(--muted-foreground)); font-size:.8125rem; line-height:1.4; }
+.wp-trigger,.wp-static { font:inherit; color:inherit; text-align:start; }
+.wp-trigger { display:flex; align-items:baseline; gap:.22em; width:100%; min-height:32px; padding-block:6px; border-radius:4px; }
+.wp-trigger:hover .wp-chevron,.wp-trigger:focus-visible .wp-chevron { color:hsl(var(--primary)); }
+.wp-chain strong,.wp-anchor-gloss { color:hsl(var(--foreground)); }
+.wp-chain strong { font-weight:650; }
+.wp-plus { font-size:.82em; }
+.wp-historic { font-size:.7em; margin-inline-start:.1em; color:hsl(var(--muted-foreground)); vertical-align:.35em; }
+.wp-trigger .wp-chain,.wp-trigger .wp-meaning { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wp-trigger .wp-chain { flex:0 1 auto; }
+.wp-trigger .wp-meaning { flex:0 2 auto; color:hsl(var(--foreground)); }
+.wp-chevron { align-self:center; flex:none; }
+.wp-trigger[aria-expanded=true] .wp-chevron { transform:rotate(90deg); }
+.wp-static { padding-block:6px; overflow-wrap:anywhere; }
+.wp-panel { margin:0 0 6px; padding-inline-start:9px; border-inline-start:2px solid hsl(var(--border)); overflow-wrap:anywhere; }
+.wp-panel p,.wp-family { margin:0; padding-block:2px; }
+.wp-panel b,.wp-family-label { font-weight:550; color:hsl(var(--foreground)); }
+.wp-trigger[data-density=full]+.wp-panel .wp-full-chain[data-repeats=true] { display:none; }
+.wp-family ul,.wp-family li { display:inline; padding:0; list-style:none; }
+.wp-family li + li::before { content:" \00b7  "; }
+.wp-trigger:is([data-density=concise],[data-density=core],[data-density=minimal]) .wp-modifier-gloss,
+.wp-trigger:is([data-density=core],[data-density=minimal]) :is(.wp-other-part,.wp-primary-part .wp-plus),
+.wp-trigger[data-density=minimal] .wp-anchor-gloss { display:none; }
+.wp-trigger[data-density=minimal] .wp-chain { flex:none; max-width:40%; }
+@media(pointer:coarse) { .wp-trigger { min-height:44px; } }
+
+.word-lookup-footer details { min-width:0; max-width:100%; }
+.word-lookup-footer details[open] { flex-basis:100%; }
+.word-lookup-footer summary { width:fit-content; padding-block:4px; }
+@media(pointer:coarse) { .word-lookup-footer summary { display:list-item; align-content:center; min-height:44px; } }
+
 /* epub.js scrolls its host stage, not the chapter iframe. Hide only the ink-area
    scrollbars: keep native wheel, touch, focus navigation and scrollTop intact. */
 [data-book-paper][data-paper-flow="vertical"] .epub-container,

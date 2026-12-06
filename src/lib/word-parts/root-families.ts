@@ -7,6 +7,7 @@ import type { Gloss } from './types';
 // personal data, external services or Python are needed at runtime.
 export type RootFamily = readonly [forms: string, gloss: Gloss, examples: string];
 export const rootFamilies: readonly RootFamily[] = [
+  ['vast:latin', ['荒芜（古义）','desolate (Latin)'], 'waste vast devastation devastate'],
   ['spect spectacle', ['看；观察','look; watch'], 'spectacular inspect spectacle spectator retrospect'],
   ['port', ['搬运；携带','carry'], 'transport export import porter portable'],
   ['tract', ['拉；吸引','pull; draw'], 'attract extract tractor traction distract retract'],

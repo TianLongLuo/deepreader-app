@@ -32,6 +32,7 @@ const local:ReadonlyMap<string,readonly WordPart[]>=new Map([
 // Small offline shortcut for frequently requested examples, independent of
 // dictionary availability. Broad form coverage comes from the offline index.
 const shortcuts:Readonly<Record<string,string>>={
+ devastated:'devastate', devastates:'devastate', devastating:'devastate', devastations:'devastation',
  constructing:'construct',constructed:'construct',constructs:'construct',constructions:'construction',
  spectators:'spectator', spectacularly:'spectacular', irreversibly:'irreversible',
  incredibly:'incredible', credibly:'credible', unbelievably:'unbelievable',
@@ -61,6 +62,30 @@ export function exactWordPartsDecision(raw:string,language:string):WordPartsGuid
  const word=raw.trim().toLowerCase();
  return !valid(word)||silent.has(word)?null:reviewedGuide(word);
 }
+// Preserve the lexical headword and source of the OUTER word. Never strip
+// guessed strings or copy the modern gloss of a base onto its derivative.
+const adjectiveEndings=new Set(['-able','-ible','-al','-ual','-ive','-ful','-less','-ile','-ous']);
+function withReviewedBase(guide:WordPartsGuide, base:string):WordPartsGuide {
+ const [stem,ending]=guide.parts;
+ if(stem?.kind!=='base' || ending?.kind!=='suffix')return guide;
+ const inner=lookupRootGuide(base);
+ if(!inner)return guide;
+ // A quality noun with a known adjective keeps the spelling of its lemma:
+ // audible + -ity, not mechanically aud + -ible + -ity. Leave doubtful
+ // senses alone (e.g. incredible often means wonderful); the stories for
+ // reversible and irreversible concern spelling, not a shift in sense.
+ if((ending.text==='-ity'||ending.text==='-ness') && inner.meaning
+    && adjectiveEndings.has(inner.parts.at(-1)?.text??'')
+    && (!inner.story || base==='reversible'||base==='irreversible')){
+  return {...guide, parts:[{...stem,gloss:inner.meaning},ending]};
+ }
+ // Reveal a bound root only when its editorial pieces spell the full base
+ // and the outer edge preserves it, without flattening complex suffix chains.
+ if(guide.lemma!==base+ending.text.slice(1) || inner.story || inner.parts.length>3
+    || inner.parts.some(p=>p.kind==='suffix') || !inner.parts.some(p=>p.kind==='root' && p.family?.length)
+    || inner.parts.map(p=>p.text.replace(/-/g,'')).join('')!==base)return guide;
+ return {...guide,parts:[...inner.parts,ending]};
+}
 export function resolveWordParts(raw:string,language:string,options:WordPartsOptions={}):WordPartsGuide|null{
  const exact=exactWordPartsDecision(raw,language);if(exact!==undefined)return exact;
  const word=raw.trim().toLowerCase();
@@ -81,7 +106,7 @@ export function resolveWordParts(raw:string,language:string,options:WordPartsOpt
   if(edge?.type==='suffix'&&edge.affix==='ly'){enqueue(edge.base);continue;}
   if(lemma.length<=4 || options.basicWords?.includes(lemma) || !edge)continue;
   const guide=guideForVerifiedEdge(lemma,edge);
-  if(guide)return guide;
+  if(guide)return withReviewedBase(guide,edge.base);
  }
  return null;
 }

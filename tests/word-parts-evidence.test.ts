@@ -42,3 +42,34 @@ it('resolves independent linguistic evidence even when a word has competing deri
   expect(e.derivations?.[target]?.base,surface).toBe(base);
  }
 });
+
+it('looks through attested suffixes for a reviewed, intact semantic root, not another meaning', async () => {
+ const {resolveIndexedWordParts: resolve} = await import('@/server/reading-assistant/word-parts-index');
+ for(const [word, expected] of [
+    ['predictor', ['pre-', 'dict', '-or']],
+    ['injectable', ['in-', 'ject', '-able']],
+ ] as const) {
+   const guide=await resolve(word,'en');
+   expect(guide?.parts.map(p=>p.text),word).toEqual(expected);
+   expect(guide?.source).toBe('morphynet');
+   expect(guide?.parts[1].family?.length).toBeGreaterThanOrEqual(3);
+   expect(guide?.meaning).toBeUndefined(); // “predict” is not what “predictor” means
+ }
+ const ambiguousBase=await resolve('misconduct','en');
+ expect(ambiguousBase?.parts.map(p=>p.text)).toEqual(['mis-','conduct']); // not “wrongly transmit”
+ expect((await resolve('audibility','en'))?.parts.map(p=>p.text)).toEqual(['audible','-ity']); // spelling changes
+ expect((await resolve('devastations','en'))?.lemma).toBe('devastation');
+ expect((await resolve('devastated','en'))?.parts.map(p=>p.text)).toEqual(['de-','vast','-ate']);
+ expect(await resolve('foovastation','en')).toBeNull();
+});
+
+it('labels an attested adjective base without misleading spelling or assigning its sense to the whole noun',async()=>{
+ const {resolveIndexedWordParts: resolve}=await import('@/server/reading-assistant/word-parts-index');
+ for(const [word,base,clue] of [['audibility','audible','听得见'],['invisibility','invisible','看不见'],['irreversibility','irreversible','不可逆'],['usefulness','useful','有用']]){
+   const guide=await resolve(word,'en');
+   expect(guide?.parts[0],word).toMatchObject({kind:'base',text:base});
+   expect(guide?.parts[0].gloss?.[0],word).toContain(clue);
+   expect(guide?.meaning,word).toBeUndefined();
+ }
+ expect((await resolve('misconduct','en'))?.parts[1].gloss).toBeUndefined();
+});

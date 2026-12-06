@@ -23,8 +23,9 @@ export default function WordLookupContent({dictionaryCache,userId,workspaceId,do
  const definitionLanguage=bilingualMode?'zh':'en';
  const {dictionary,headword,lookupKey,pending:dictionaryPending,failure,retryDictionary}=usePopupDictionary(
   {workspaceId,userId,word,sourceLanguage,definitionLanguage},dictionaryCache);
- const guide=sourceLanguage==='en'&&dictionary?.sourceLanguage==='en'&&dictionary.wordParts
-  ?dictionary.wordParts:resolveWordParts(word,sourceLanguage);
+ const verifiedParts=sourceLanguage==='en'&&dictionary?.sourceLanguage==='en'?dictionary.wordParts:undefined;
+ const guide=useMemo(()=>verifiedParts??resolveWordParts(word,sourceLanguage),[verifiedParts,word,sourceLanguage]);
+ const wordStory=guide?.story?.[definitionLanguage==='zh'?0:1];
  const excerpt=useMemo(()=>wordSpans(context,word).map((part,i)=>part.highlight
   ?<mark key={i} className="rounded bg-primary/15 text-inherit">{part.text}</mark>:part.text),[context,word]);
  const saved=entries.some(e=>e.kind==='word'&&e.text===word&&e.location===selection?.location);
@@ -89,6 +90,12 @@ export default function WordLookupContent({dictionaryCache,userId,workspaceId,do
   <details className="mt-3 text-sm"><summary className="cursor-pointer text-muted-foreground">查看原文</summary><blockquote className="mt-2 border-l-2 border-primary/30 pl-3 leading-6 text-muted-foreground [overflow-wrap:anywhere]">{excerpt}</blockquote></details>
   <details className="mt-4 border-t border-border pt-3"><summary className="cursor-pointer text-xs text-muted-foreground">进一步理解</summary><div className="my-3 flex flex-wrap gap-2">{['例句','常见搭配','词根与词源','近义词辨析'].map(topic=><button key={topic} className="native-action" disabled={extraBusy} onClick={()=>void expand(topic)}>{sourceLanguage==='en'&&topic==='词根与词源'?'向 AI 问词源':topic}</button>)}</div>{(extraAnswer?.answer||extraDraft)&&<FormattedText text={extraAnswer?.answer||extraDraft}/>} {extraBusy&&<p role="status" className="text-xs text-muted-foreground">正在解析…</p>}{extraError&&<p role="alert" className="text-xs text-muted-foreground">{extraError}</p>}</details>
   {dictionary?.sourceUrl&&<p className="mt-4 text-xs text-muted-foreground"><a href={dictionary.sourceUrl} target="_blank" rel="noreferrer" className="hover:underline">{dictionary.source||'词典来源'}</a>{dictionary.licenseUrl&&<> · <a href={dictionary.licenseUrl} target="_blank" rel="noreferrer" className="hover:underline">许可</a></>}</p>}
-  <details className="mt-4 text-xs text-muted-foreground"><summary className="cursor-pointer">来源与模型</summary><p className="mt-2">{dictionary?.attribution||dictionary?.source||'词典服务'} · {answer?.provider} {answer?.model}</p>{guide&&<p className="mt-1">构词来源：{guide.source==='wiktionary'?<a className="underline" href={'https://en.wiktionary.org/wiki/'+encodeURIComponent(headword)+'#English'} target="_blank" rel="noreferrer">Wiktionary · 词形记录</a>:guide.source==='morphynet'?'MorphyNet':'本站编写'} · <a className="underline" href="/dictionaries/word-parts-NOTICE.txt" target="_blank" rel="noreferrer">数据与许可</a></p>}{dictionary?.phoneticSource&&<p className="mt-1">音标：<a href={dictionary.phoneticSource.sourceUrl} target="_blank" rel="noreferrer" className="underline">{dictionary.phoneticSource.source}</a> · <a href={dictionary.phoneticSource.licenseUrl} target="_blank" rel="noreferrer" className="underline">许可</a></p>}</details>
+  <footer className="word-lookup-footer mt-3 flex flex-wrap items-start gap-x-4 text-xs text-muted-foreground">
+  <details><summary className="cursor-pointer">来源与模型</summary><p className="mt-2">{dictionary?.attribution||dictionary?.source||'词典服务'} · {answer?.provider} {answer?.model}</p>{guide&&<p className="mt-1">构词来源：{guide.source==='wiktionary'?<a className="underline" href={'https://en.wiktionary.org/wiki/'+encodeURIComponent(headword)+'#English'} target="_blank" rel="noreferrer">Wiktionary · 词形记录</a>:guide.source==='morphynet'?'MorphyNet':'本站编写'} · <a className="underline" href="/dictionaries/word-parts-NOTICE.txt" target="_blank" rel="noreferrer">数据与许可</a></p>}{dictionary?.phoneticSource&&<p className="mt-1">音标：<a href={dictionary.phoneticSource.sourceUrl} target="_blank" rel="noreferrer" className="underline">{dictionary.phoneticSource.source}</a> · <a href={dictionary.phoneticSource.licenseUrl} target="_blank" rel="noreferrer" className="underline">许可</a></p>}</details>
+  {wordStory&&<details key={lookupKey} lang={definitionLanguage}>
+   <summary>{definitionLanguage==='zh'?'词源趣闻':'Word story'}</summary>
+   <p className="mt-1 leading-relaxed [overflow-wrap:anywhere]">{wordStory}</p>
+  </details>}
+  </footer>
  </div>;
 }
