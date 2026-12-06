@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import type {Dictionary} from "@/types/reading-tools";
-import { resolveWordParts } from "@/lib/word-parts/resolve";
-import { readWordPartsEvidence } from "@/server/reading-assistant/word-parts-index";
+import { resolveIndexedWordParts } from "@/server/reading-assistant/word-parts-index";
 import { personalizeFamilyOrder } from "@/server/reading-assistant/word-parts-family-order";
 import {
   DictionaryError,
@@ -33,8 +32,7 @@ export async function GET(req: Request) {
     } catch(error) {
       if (!(error instanceof DictionaryError) || error.status !== 404 || language !== 'en' || params.get('includeWordPartsOnMiss') !== '1') throw error;
       req.signal.throwIfAborted();
-      const options = await readWordPartsEvidence(word.data).catch(()=>({}));
-      const guide = resolveWordParts(word.data,language,options);
+      const guide = await resolveIndexedWordParts(word.data,language);
       if(!guide) throw error;
       entry={word:word.data,sourceLanguage:language,definitionLanguage,meanings:[],definitionMissing:true,wordParts:guide};
     }

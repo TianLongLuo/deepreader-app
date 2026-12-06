@@ -75,6 +75,13 @@
 .no-scrollbar { scrollbar-width:none; }
 .no-scrollbar::-webkit-scrollbar { display:none; }
 
+/* Only suppress the lookup pane's visual track; retain its native scrolling
+   and the user's system scrollbar when forced colors are active. */
+@media not all and (forced-colors:active) {
+ .word-lookup-scroll { scrollbar-width:none;scrollbar-gutter:auto; }
+ .word-lookup-scroll::-webkit-scrollbar { display:none; }
+}
+
 /* epub.js scrolls its host stage, not the chapter iframe. Hide only the ink-area
    scrollbars: keep native wheel, touch, focus navigation and scrollTop intact. */
 [data-book-paper][data-paper-flow="vertical"] .epub-container,

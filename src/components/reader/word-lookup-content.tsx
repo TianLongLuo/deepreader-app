@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useMemo,useState,useRef} from 'react';
+import {useEffect,useMemo,useState,type MouseEvent} from 'react';
 import {wordSpans} from '@/components/study/word-display';
 import {resolveWordParts} from '@/lib/word-parts/resolve';
 import WordPartsNote from './word-parts-note';
@@ -7,74 +7,67 @@ import DictionaryDisclosure from './dictionary-disclosure';
 import DictionaryFormNote from './dictionary-form-note';
 import {Star,Volume2} from 'lucide-react';
 import {useReaderStore} from '@/hooks/use-reader-store';
-import {readingRequest} from './reading-tools';
-import {dictionaryLookupFailure,savedLookupPayload,type DictionaryFailure} from './lookup-session';
+import {usePopupDictionary} from './use-popup-dictionary';
+import type {DictionaryLookupCache} from './dictionary-lookup-cache';
+import {savedLookupPayload} from './lookup-session';
 import {useReadingAnswerStream} from '@/hooks/use-reading-answer-stream';
+import type {ReadingRequest} from '@/server/reading-assistant/service';
 import type {LookupPronunciation} from './use-lookup-pronunciation';
 import {FormattedText} from '@/components/ui/formatted-text';
-import type {ReadingSelection,ReadingEntry,Dictionary} from '@/types/reading-tools';
-const normalizeHeadword=(word:string)=>word.normalize('NFC').toLowerCase().replaceAll('’',"'");
+import type {ReadingSelection,ReadingEntry} from '@/types/reading-tools';
 
-export default function WordLookupContent({userId,workspaceId,documentId,selection,entries,onSave,pronunciation}:{userId:string;workspaceId?:string|null;documentId:string;selection:ReadingSelection|null;entries:ReadingEntry[];pronunciation:Pick<LookupPronunciation,'notice'|'play'>;onSave:(kind:string,text:string,note?:string,location?:string)=>Promise<void>}){
+export default function WordLookupContent({dictionaryCache,userId,workspaceId,documentId,aiEpoch,selection,entries,onSave,pronunciation}:{dictionaryCache?:DictionaryLookupCache;userId:string;workspaceId?:string|null;documentId:string;aiEpoch?:string;selection:ReadingSelection|null;entries:ReadingEntry[];pronunciation:Pick<LookupPronunciation,'notice'|'play'>;onSave:(kind:string,text:string,note?:string,location?:string)=>Promise<void>}){
  const {sourceLanguage,explanationLanguage,bilingualMode,readingLevel}=useReaderStore();
- const [response,setResponse]=useState<{key:string;value:Dictionary}|null>(null);
- const contextual=useReadingAnswerStream(),additional=useReadingAnswerStream();
- const {answer,draft,busy:contextBusy,error:contextError,start:startContext,stop:stopContext}=contextual;
- const {answer:extraAnswer,draft:extraDraft,busy:extraBusy,error:extraError,start:startExtra,stop:stopExtra,reset:resetExtra}=additional;
- const [failure,setFailure]=useState<DictionaryFailure|null>(null),[pending,setPending]=useState({dictionary:true});
- const generation=useRef(0);
-
- const [contextRetry,setContextRetry]=useState(0),[dictionaryRetry,setDictionaryRetry]=useState(0);
- const [saving,setSaving]=useState(false),[notice,setNotice]=useState('');
+ const [contextRetry,setContextRetry]=useState(0);
  const word=selection?.text.trim()||'',context=selection?.contextText||word;
  const definitionLanguage=bilingualMode?'zh':'en';
- const headword=normalizeHeadword(word);
- const lookupKey=JSON.stringify([workspaceId,userId,headword,sourceLanguage,definitionLanguage]);
- // Effects reset after render: scope the response now, before it can supply
- // pronunciation, a guide or a save payload for a different selection.
- const dictionary=response?.key===lookupKey?response.value:null;
+ const {dictionary,headword,lookupKey,pending:dictionaryPending,failure,retryDictionary}=usePopupDictionary(
+  {workspaceId,userId,word,sourceLanguage,definitionLanguage},dictionaryCache);
  const guide=sourceLanguage==='en'&&dictionary?.sourceLanguage==='en'&&dictionary.wordParts
   ?dictionary.wordParts:resolveWordParts(word,sourceLanguage);
  const excerpt=useMemo(()=>wordSpans(context,word).map((part,i)=>part.highlight
   ?<mark key={i} className="rounded bg-primary/15 text-inherit">{part.text}</mark>:part.text),[context,word]);
  const saved=entries.some(e=>e.kind==='word'&&e.text===word&&e.location===selection?.location);
- const location=selection?.location,previousText=selection?.previousText,nextText=selection?.nextText;
+ const location=selection?.location,previousText=selection?.previousText?.slice(0,6000),nextText=selection?.nextText?.slice(0,6000);
+ const text=context.slice(0,24000);
+ const contextRequest=useMemo<ReadingRequest>(()=>({documentId,mode:'word',targetWord:word,text,previousText,nextText,
+  level:readingLevel,language:explanationLanguage,definitionMode:bilingualMode?'bilingual':'monolingual',sourceLanguage}),
+  [documentId,word,text,previousText,nextText,readingLevel,explanationLanguage,bilingualMode,sourceLanguage]);
+ // An anchor is a UI/save location, not model input. Moving it alone leaves a live stream intact.
+ const streamOwner=useMemo(()=>({workspaceId,userId,aiEpoch,contextRequest}),[workspaceId,userId,aiEpoch,contextRequest]);
+ const contextual=useReadingAnswerStream(streamOwner),additional=useReadingAnswerStream(streamOwner);
+ const {answer,draft,busy:contextBusy,error:contextError,start:startContext}=contextual;
+ const {answer:extraAnswer,draft:extraDraft,busy:extraBusy,error:extraError,start:startExtra}=additional;
+ const saveOwner=useMemo(()=>({streamOwner,location,context}),[streamOwner,location,context]);
+ const [saveStatus,setSaveStatus]=useState<{owner:object;saving:boolean;notice:string}|null>(null);
+ const saving=saveStatus?.owner===saveOwner&&saveStatus.saving,notice=saveStatus?.owner===saveOwner?saveStatus.notice:'';
  useEffect(()=>{
-  generation.current++;setSaving(false);setNotice('');resetExtra();
-  return stopExtra;
- },[workspaceId,userId,word,context,location,sourceLanguage,explanationLanguage,bilingualMode,readingLevel,documentId,resetExtra,stopExtra]);
- useEffect(()=>{
-  if(word)void startContext({documentId,mode:'word',targetWord:word,text:context.slice(0,24000),previousText:previousText?.slice(0,6000),nextText:nextText?.slice(0,6000),level:readingLevel,language:explanationLanguage,definitionMode:bilingualMode?'bilingual':'monolingual',sourceLanguage});
-  return stopContext;
- },[workspaceId,userId,word,context,previousText,nextText,location,sourceLanguage,explanationLanguage,bilingualMode,readingLevel,documentId,contextRetry,startContext,stopContext]);
- useEffect(()=>{
-  const c=new AbortController();setResponse(null);setFailure(null);setPending({dictionary:Boolean(word)});
-  if(word)void readingRequest('/api/dictionary?word='+encodeURIComponent(word.normalize('NFC'))+'&language='+sourceLanguage+'&definitionLanguage='+definitionLanguage+(sourceLanguage==='en'?'&includeWordPartsOnMiss=1':''),{signal:c.signal})
-   .then((data:Dictionary)=>{
-    if(c.signal.aborted)return;
-    if(typeof data.word!=='string'||normalizeHeadword(data.word)!==headword||(data.sourceLanguage&&data.sourceLanguage!==sourceLanguage)||
-     (data.definitionLanguage&&data.definitionLanguage!==definitionLanguage)){
-     setFailure({message:'本站词库返回的词条不匹配，请重试。',retryable:true});return;
-    }
-    setResponse({key:lookupKey,value:data});
-   })
-   .catch(error=>{if(!c.signal.aborted)setFailure(dictionaryLookupFailure(error));})
-   .finally(()=>{if(!c.signal.aborted)setPending({dictionary:false});});
-  return()=>c.abort();
- },[word,sourceLanguage,bilingualMode,dictionaryRetry,lookupKey,headword,definitionLanguage]);
+  if(word)void startContext(contextRequest);
+ },[contextRequest,word,contextRetry,startContext]);
  async function expand(topic:string){
   await startExtra({documentId,mode:'ask',targetWord:word,text:context.slice(0,24000),question:topic+': '+word,sourceLanguage,language:explanationLanguage,definitionMode:bilingualMode?'bilingual':'monolingual',level:readingLevel});
  }
- async function save(){const id=generation.current;setSaving(true);try{await onSave('word',word,JSON.stringify(savedLookupPayload({word,context,sourceLanguage},contextual,dictionary??undefined)),selection?.location);if(id===generation.current)setNotice('已加入生词');}catch{if(id===generation.current)setNotice('收藏失败，请重试。');}finally{if(id===generation.current)setSaving(false);}}
+ async function save(){
+  const pending={owner:saveOwner,saving:true,notice:''};
+  setSaveStatus(pending);
+  let message='已加入生词';
+  try{await onSave('word',word,JSON.stringify(savedLookupPayload({word,context,sourceLanguage},contextual,dictionary??undefined)),location);}
+  catch{message='收藏失败，请重试。';}
+  setSaveStatus(current=>current===pending?{...pending,saving:false,notice:message}:current);
+ }
  if(!word)return <p className="p-5 text-sm text-muted-foreground">点击正文中的单词，查看语境释义。</p>;
- return <div className="h-full overflow-y-auto overscroll-contain p-4 pb-8">
+ function playWord(event:MouseEvent<HTMLButtonElement>){
+  event.stopPropagation();
+  pronunciation.play(word,sourceLanguage,dictionary?.audioUrl);
+ }
+ return <div role="region" aria-label="查词内容" tabIndex={0} className="word-lookup-scroll h-full overflow-y-auto overscroll-contain p-4 pb-8 focus-visible:-outline-offset-2">
   <div className="flex items-start justify-between gap-2">
    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 py-1">
-    <h2 lang={sourceLanguage} className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{word}</h2>
-    {dictionary?.phonetic&&<span aria-label={`音标 ${dictionary.phonetic}`} className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{dictionary.phonetic}</span>}
+    <h2 lang={sourceLanguage} className="max-w-full text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]"><button type="button" title="朗读单词" onClick={playWord} className="max-w-full rounded-sm text-start">{word}</button></h2>
+    {dictionary?.phonetic&&<button type="button" title="朗读单词" aria-label={`音标 ${dictionary.phonetic}，朗读单词`} onClick={playWord} className="max-w-full rounded-sm text-start text-sm text-muted-foreground [overflow-wrap:anywhere]">{dictionary.phonetic}</button>}
    </div>
    <div className="flex shrink-0">
-    <button type="button" aria-label="朗读单词" title="朗读单词" onClick={()=>pronunciation.play(word,sourceLanguage,dictionary?.audioUrl)} className="grid size-11 place-items-center rounded-lg text-primary hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"><Volume2 aria-hidden="true" size={18}/></button>
+    <button type="button" aria-label="朗读单词" title="朗读单词" onClick={playWord} className="grid size-11 place-items-center rounded-lg text-primary hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"><Volume2 aria-hidden="true" size={18}/></button>
     <button type="button" aria-label={saved?'已收藏':'收藏单词'} aria-pressed={saved} disabled={saved||saving} onClick={()=>void save()} className="grid size-11 place-items-center rounded-lg text-primary hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"><Star aria-hidden="true" size={19} fill={saved?'currentColor':'none'}/></button>
    </div>
   </div>
@@ -83,8 +76,8 @@ export default function WordLookupContent({userId,workspaceId,documentId,selecti
   {notice&&<p role="status" className="mb-3 text-xs text-muted-foreground">{notice}</p>}
   <DictionaryDisclosure key={userId} userId={userId} summary={<>词典释义 · {bilingualMode?'中文':'英文'}{dictionary?.meanings.length===1&&dictionary.meanings[0].partOfSpeech?` · ${dictionary.meanings[0].partOfSpeech}`:''}</>}>
    <section aria-label="词典释义" className="py-2">
-    {pending.dictionary?<p role="status">正在查词…</p>
-     :failure?<p className="text-muted-foreground">{failure.message}{failure.retryable&&<button className="ml-2 text-primary" onClick={()=>setDictionaryRetry(n=>n+1)}>重试</button>}</p>
+    {dictionaryPending?<p role="status">正在查词…</p>
+     :failure?<p className="text-muted-foreground">{failure.message}{failure.retryable&&<button className="ml-2 text-primary" onClick={retryDictionary}>重试</button>}</p>
      :dictionary?.definitionMissing?<p className="text-muted-foreground">本站词库暂未收录该词的{bilingualMode?'中文':'英文'}释义。</p>
      :dictionary&&<>
       {dictionary.meanings.map((m,i)=><div key={i} className="mb-2">{dictionary.meanings.length>1&&m.partOfSpeech&&<span className="text-xs text-muted-foreground">{m.partOfSpeech}</span>}{m.definitions.map((d,j)=><p key={j} className="mt-1 leading-6">{d.definition}</p>)}</div>)}

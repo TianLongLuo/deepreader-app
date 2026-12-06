@@ -154,3 +154,21 @@ it('permits an authorized personal provider without granting access to a disable
   records.delete('workspace-a');
   await expect(aiConfigResolver.resolve('workspace-a', 'reader-a@example.test')).rejects.toThrow('No AI provider configured');
 });
+
+it('reads one fresh configuration snapshot per lookup, skipping unused admin fallback queries', async () => {
+  await shared(); mocks.read.mockClear();
+  const first = await aiConfigResolver.resolve('workspace-a','reader-a@example.test');
+  expect(first.cacheEnabled).toBe(false);
+  expect(mocks.read).toHaveBeenCalledTimes(1);
+  expect(mocks.user).not.toHaveBeenCalled();
+  // The next request must not reuse the previous key, permission, or provider snapshot.
+  records.clear();
+  mocks.disk=JSON.stringify({allowUserAiSettings:false,shareGlobalDeepSeekWithUsers:true,globalDeepseekApiKeyEncrypted:'encrypted:shared-fixture'});
+  const second=await aiConfigResolver.resolve('workspace-a','reader-a@example.test');
+  expect(second.settingsHash).not.toBe(first.settingsHash);
+  expect(mocks.read).toHaveBeenCalledTimes(2);
+  expect(mocks.user).not.toHaveBeenCalled();
+  mocks.disk=JSON.stringify({allowUserAiSettings:false,shareGlobalDeepSeekWithUsers:false});
+  await expect(aiConfigResolver.resolve('workspace-a','reader-a@example.test')).rejects.toThrow();
+  expect(mocks.read).toHaveBeenCalledTimes(3);expect(mocks.user).not.toHaveBeenCalled();
+});

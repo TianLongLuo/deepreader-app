@@ -166,3 +166,17 @@ it('keeps collocation exemptions bounded by target-word boundaries, source langu
   ['occasion','para una occasion muy especial'],
  ])expect(()=>parseGroundedAnswer(JSON.stringify({answer:'本句指特殊场合。搭配：“'+collocation+'”。',citations:[]}),{...input,targetWord})).toThrow(expect.objectContaining({code:'INVALID_LANGUAGE'}));
 });
+
+it('validates a completed answer field once during streaming, then independently revalidates its final output',async()=>{
+ const language=await import('@/lib/reading-language');
+ const check=vi.spyOn(language,'readingExplanationLanguageMatches');
+ try{
+  const c=config({stream:async function*(){
+   yield {content:JSON.stringify({answer:chinese}).slice(0,-1)};
+   for(const piece of [',"cit','ations"',':','[',']','}'])yield {content:piece};
+  }});
+  const events=await collect(streamReadingAnswer({workspaceId:'citation-tail',userId:'u'},input,c));
+  expect(events.at(-1)).toMatchObject({type:'complete',value:{answer:chinese}});
+  expect(check.mock.calls.filter(([draft])=>draft===chinese)).toHaveLength(2);
+ }finally{check.mockRestore();}
+});

@@ -1,14 +1,13 @@
 'use client';
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useState} from 'react';
 import {createReadingStreamSession,type ReadingStreamState} from '@/lib/reading-stream-session';
-import type {ReadingRequest} from '@/server/reading-assistant/service';
-export function useReadingAnswerStream(){
- const [state,setState]=useState<ReadingStreamState>({draft:'',answer:null,busy:false,error:''});
- const session=useRef<ReturnType<typeof createReadingStreamSession>|null>(null);
- if(!session.current)session.current=createReadingStreamSession(setState);
- const start=useCallback((input:ReadingRequest)=>session.current!.start(input),[]);
- const reset=useCallback(()=>session.current!.reset(),[]);
- const stop=useCallback(()=>session.current!.stop(),[]);
- useEffect(()=>()=>session.current!.dispose(),[]);
- return {...state,start,stop,reset};
+
+const empty:ReadingStreamState={draft:'',answer:null,busy:false,error:''};
+
+/** The new selection must never render or save the old stream, even before effects run. */
+export function useReadingAnswerStream(owner:object) {
+ const [published,publish]=useState<{owner:object;state:ReadingStreamState}|null>(null);
+ const session=useMemo(()=>createReadingStreamSession(state=>publish({owner,state})),[owner]);
+ useEffect(()=>()=>session.dispose(),[session]);
+ return {...(published?.owner===owner?published.state:empty),start:session.start};
 }

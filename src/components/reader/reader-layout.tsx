@@ -71,6 +71,7 @@ import {useMeaningGroupReading} from '@/hooks/use-meaning-group-reading';
 import { formatPdfPageLocation, parsePdfPageLocation, pdfPageProgress, pdfParagraphDistance } from './pdf-location';
 import { createProgressSync, type ReadingProgressSnapshot } from './progress-sync';
 import WordLookupContent from './word-lookup-content';
+import {DictionaryLookupCache} from './dictionary-lookup-cache';
 import ReaderUtilities from './reader-utilities';
 import PersonalNotebookPanel from './personal-notebook-panel';
 import {visibleNoteContext} from './visible-note-context';
@@ -1013,6 +1014,8 @@ export default function ReaderLayout({
   const [notebookOpen,setNotebookOpen]=useState(false);
   const [utilityTab,setUtilityTab]=useState('ai');
   useEffect(()=>{useReaderStore.getState().setStudyPinned(false);return()=>{useReaderStore.getState().setStudyPinned(false);};},[document.id]);
+  // ReaderWrapper remounts on account, workspace or book change.
+  const [dictionaryCache]=useState(()=>new DictionaryLookupCache());
   const [toolsOpen, setToolsOpen] = useState(false);
   const [showDetailed, setShowDetailed] = useState(false);
   const [toolSelection, setToolSelection] = useState<ReadingSelection|null>(null);
@@ -2685,7 +2688,7 @@ export default function ReaderLayout({
                 onExplanationReady={handleExplanationReady}
               />
       ) : (
-<WordLookupContent userId={currentUser.id} workspaceId={currentUser.workspaceId} documentId={document.id} selection={toolSelection} entries={entries} onSave={saveReadingEntry} pronunciation={{notice:lookupSpeechNotice,play:playLookup}}/>
+<WordLookupContent aiEpoch={aiEpoch} dictionaryCache={dictionaryCache} userId={currentUser.id} workspaceId={currentUser.workspaceId} documentId={document.id} selection={toolSelection} entries={entries} onSave={saveReadingEntry} pronunciation={{notice:lookupSpeechNotice,play:playLookup}}/>
       )}>
       <div className="relative h-full min-h-0">
         {document.fileType === 'EPUB' ? (

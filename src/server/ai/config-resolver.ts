@@ -88,7 +88,7 @@ export class AIConfigResolver {
     const adminEmail = privateNote
       ? process.env.ADMIN_EMAIL?.trim().toLowerCase() || PRIMARY_ADMIN_EMAIL
       : PRIMARY_ADMIN_EMAIL;
-    const [workspaceConfig, activeTemplate, appConfig, aiAccess, adminWorkspaceConfig] =
+    const [workspaceConfig, activeTemplate, appConfig] =
       await Promise.all([
         prisma.aIProviderConfig.findFirst({
           where: {
@@ -110,8 +110,51 @@ export class AIConfigResolver {
           },
         }),
         appConfigService.getConfig(),
-        appConfigService.getUserAIAccess(actorEmail),
-        prisma.user
+      ]);
+
+    let providerKey: string;
+    let model: string;
+    let resolvedMaxTokens: number;
+    let baseUrl: string;
+    let temperature: number;
+    let maxTokens: number;
+    let topP: number;
+    let timeoutMs: number;
+    let retryCount: number;
+    let saveRawPrompt: boolean;
+    let saveRawResponse: boolean;
+    let saveRequestInput: boolean;
+    let cacheEnabled: boolean;
+    let apiKey: string;
+
+    // Resolve sharing, access and credentials against one snapshot per request.
+    // Never reuse this snapshot across readers or later settings changes.
+    const aiAccess = await appConfigService.getUserAIAccess(actorEmail, appConfig);
+    const workspaceConfigAllowed = aiAccess.canManageOwnAiSettings
+      ? workspaceConfig
+      : null;
+    // A connection test uses the reader's own settings; real calls must select
+    // those same settings, not an unrelated shared key or admin fallback.
+    const prefersPersonalConfig = Boolean(workspaceConfigAllowed && !aiAccess.isPrimaryAdmin);
+    const selectedProviderHasGlobalKey =
+      appConfig.globalAiProvider === 'mimo'
+        ? Boolean(appConfig.globalMimoApiKeyEncrypted)
+        : appConfig.globalAiProvider === 'gemini'
+          ? Boolean(appConfig.globalGeminiApiKeyEncrypted)
+          : Boolean(appConfig.globalDeepseekApiKeyEncrypted);
+    const canUseGlobalConfig =
+      selectedProviderHasGlobalKey &&
+      (aiAccess.isPrimaryAdmin || appConfig.shareGlobalDeepSeekWithUsers);
+    const shouldForceGlobalConfig = !prefersPersonalConfig && Boolean(
+      (appConfig.shareGlobalDeepSeekWithUsers && selectedProviderHasGlobalKey) ||
+      (appConfig.globalAiProvider === 'mimo' &&
+        (appConfig.shareGlobalDeepSeekWithUsers || aiAccess.isPrimaryAdmin))
+    );
+    // The fallback account is irrelevant when a personal/global provider was
+    // selected. Only load it if the existing sharing policy allows this path.
+    const mayUseAdminFallback = !prefersPersonalConfig && !shouldForceGlobalConfig &&
+      (!privateNote || appConfig.globalAiProvider === 'deepseek') && appConfig.shareGlobalDeepSeekWithUsers;
+    const adminWorkspaceConfig = mayUseAdminFallback ? await prisma.user
           .findUnique({
             where: { email: adminEmail, ...(privateNote ? { role: 'ADMIN' } : {}) },
             select: {
@@ -141,51 +184,10 @@ export class AIConfigResolver {
               },
               orderBy: [{ isDefault: 'desc' }, { priority: 'asc' }],
             });
-          }),
-      ]);
-
-    let providerKey: string;
-    let model: string;
-    let resolvedMaxTokens: number;
-    let baseUrl: string;
-    let temperature: number;
-    let maxTokens: number;
-    let topP: number;
-    let timeoutMs: number;
-    let retryCount: number;
-    let saveRawPrompt: boolean;
-    let saveRawResponse: boolean;
-    let saveRequestInput: boolean;
-    let cacheEnabled: boolean;
-    let apiKey: string;
-
-    const workspaceConfigAllowed = aiAccess.canManageOwnAiSettings
-      ? workspaceConfig
-      : null;
-    // A connection test uses the reader's own settings; real calls must select
-    // those same settings, not an unrelated shared key or admin fallback.
-    const prefersPersonalConfig = Boolean(workspaceConfigAllowed && !aiAccess.isPrimaryAdmin);
-    const selectedProviderHasGlobalKey =
-      appConfig.globalAiProvider === 'mimo'
-        ? Boolean(appConfig.globalMimoApiKeyEncrypted)
-        : appConfig.globalAiProvider === 'gemini'
-          ? Boolean(appConfig.globalGeminiApiKeyEncrypted)
-          : Boolean(appConfig.globalDeepseekApiKeyEncrypted);
-    const canUseGlobalConfig =
-      selectedProviderHasGlobalKey &&
-      (aiAccess.isPrimaryAdmin || appConfig.shareGlobalDeepSeekWithUsers);
-    const shouldForceGlobalConfig = !prefersPersonalConfig && Boolean(
-      (appConfig.shareGlobalDeepSeekWithUsers && selectedProviderHasGlobalKey) ||
-      (appConfig.globalAiProvider === 'mimo' &&
-        (appConfig.shareGlobalDeepSeekWithUsers || aiAccess.isPrimaryAdmin))
-    );
-    const canUseAdminFallback = Boolean(
-      !prefersPersonalConfig && (!privateNote || appConfig.globalAiProvider === 'deepseek') &&
-      appConfig.shareGlobalDeepSeekWithUsers && adminWorkspaceConfig
-    );
+          }) : null;
 
     if (shouldForceGlobalConfig) {
-      const globalConfig = await appConfigService.getGlobalAIConfig();
+      const globalConfig = await appConfigService.getGlobalAIConfig(appConfig);
 
       if (!globalConfig) {
         throw new Error('Global AI API key is not configured in dracconsole.');
@@ -215,8 +217,8 @@ export class AIConfigResolver {
       saveRequestInput = defaults.saveRequestInput;
       cacheEnabled = defaults.cacheEnabled;
       apiKey = globalConfig.apiKey;
-    } else if (canUseAdminFallback) {
-      const adminConfig = adminWorkspaceConfig!;
+    } else if (adminWorkspaceConfig) {
+      const adminConfig = adminWorkspaceConfig;
       providerKey = adminConfig.providerKey;
       model =
         adminConfig.providerKey === 'deepseek'
@@ -275,7 +277,7 @@ export class AIConfigResolver {
         );
       }
     } else if (canUseGlobalConfig) {
-      const globalConfig = await appConfigService.getGlobalAIConfig();
+      const globalConfig = await appConfigService.getGlobalAIConfig(appConfig);
 
       if (!globalConfig) {
         throw new Error('Global AI API key is not configured in dracconsole.');

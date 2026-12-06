@@ -1,6 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {gunzipSync} from 'node:zlib';
+import {exactWordPartsDecision,resolveWordParts} from '@/lib/word-parts/resolve';
 import type {Derivation,WordPartsOptions} from '@/lib/word-parts/types';
 
 type Index = {
@@ -42,4 +43,12 @@ export async function readWordPartsEvidence(word: string): Promise<WordPartsOpti
     lemmas.push(base); current=base;
   }
   return {lemmas,derivations,basicWords};
+}
+
+export async function resolveIndexedWordParts(word:string,language:string){
+ const exact=exactWordPartsDecision(word,language);
+ if(exact!==undefined)return exact;
+ // Unavailable optional evidence must not hide an independently verified definition.
+ const evidence=await readWordPartsEvidence(word).catch(()=>({}));
+ return resolveWordParts(word,language,evidence);
 }

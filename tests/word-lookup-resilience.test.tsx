@@ -145,7 +145,7 @@ it('resets open roots on a new word or definition language, and stays silent out
  useReaderStore.setState({sourceLanguage:'en',bilingualMode:false});
  vi.stubGlobal('fetch',()=>new Promise<Response>(()=>{}));
  const page=render(view('constructing','Constructing a house.'));
- const chip=(root:string)=>screen.getByRole('button',{name:new RegExp(root,'i')});
+ const chip=(root:string)=>within(screen.getByRole('group',{name:/^(Word parts|构词)$/})).getByRole('button',{name:new RegExp(root,'i')});
  fireEvent.click(chip('struct'));
  page.rerender(view('spectacular','A spectacular sight.'));
  expect(chip('spect').getAttribute('aria-expanded')).toBe('false');
@@ -264,7 +264,7 @@ it.each([['B','work-a'],['A','work-b']])('isolates family, in-flight save and co
   selection={{text:word,contextText:context,location:'p1'}} pronunciation={pronunciation} onSave={()=>firstSave.wait}/>;
  const page=render(owner('A','work-a'));
  await screen.findByText('First account answer');
- const chip=()=>screen.getByRole('button',{name:/struct/i});
+ const chip=()=>within(screen.getByRole('group',{name:'Word parts'})).getByRole('button',{name:/struct/i});
  fireEvent.click(chip());
  const first=()=>screen.getAllByRole('listitem')[0].textContent;
  expect(first()).toMatch(/^instruct /);

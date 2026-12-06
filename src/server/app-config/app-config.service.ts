@@ -188,8 +188,8 @@ export class AppConfigService {
     };
   }
 
-  async getUserAIAccess(email?: string | null): Promise<UserAIAccess> {
-    const config = await this.getConfig();
+  async getUserAIAccess(email?: string | null, snapshot?: StoredAppConfig): Promise<UserAIAccess> {
+    const config = snapshot ?? await this.getConfig();
     const isPrimaryAdmin = this.isPrimaryAdminEmail(email);
     const selectedProviderHasKey =
       config.globalAiProvider === 'mimo' ? Boolean(config.globalMimoApiKeyEncrypted) : config.globalAiProvider === 'gemini'
@@ -309,13 +309,13 @@ export class AppConfigService {
     };
   }
 
-  async getGlobalAIConfig(): Promise<{
+  async getGlobalAIConfig(snapshot?: StoredAppConfig): Promise<{
     providerKey: GlobalAIProviderKey;
     apiKey: string;
     baseUrl: string;
     model: string;
   } | null> {
-    const config = await this.getConfig();
+    const config = snapshot ?? await this.getConfig();
 
     if (config.globalAiProvider === 'mimo') {
       if (!config.globalMimoApiKeyEncrypted) return null;

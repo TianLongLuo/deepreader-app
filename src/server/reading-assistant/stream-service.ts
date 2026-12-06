@@ -59,7 +59,7 @@ export async function* streamReadingAnswer(scope:{workspaceId:string;userId:stri
   try{
    let displayed='';
    for(let attempt=0;attempt<2;attempt++){
-    let raw='';
+    let raw='',lastCheckedDraft='';
     for await(const chunk of boundedReadingChunks(config.provider.stream!(readingCompletionRequest(input,config,budget.signal,attempt>0)),budget.signal)){
      budget.signal.throwIfAborted();raw+=chunk.content;if(raw.length>128*1024)throw new AIStreamError('TOO_LARGE','');
      if(input.mode==='quiz')continue; // Answers must not leak in a partial free-form intro.
@@ -68,6 +68,10 @@ export async function* streamReadingAnswer(scope:{workspaceId:string;userId:stri
      // Chinese needs two actual explanatory characters; quoted source/target words
      // alone never unlock a foreign-language draft. Other languages use the same
      // conservative guard without waiting for provider EOF.
+     // Citation/JSON chunks can arrive long after the visible answer stops changing.
+     // Still validate the full result and all source citations at EOF.
+     if(draft===lastCheckedDraft)continue;
+     lastCheckedDraft=draft;
      if(!readingExplanationLanguageMatches(draft,input))continue;
      if(!draft.startsWith(displayed))throw new AIStreamError('INVALID_OUTPUT','');
      if(draft.length>displayed.length){yield {type:'delta',text:draft.slice(displayed.length)};displayed=draft;}

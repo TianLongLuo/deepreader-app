@@ -9,8 +9,7 @@ import {readerSpanishApocopeGloss} from './apocope-gloss';
 import {projectLemmaSenses,projectSurfaceParts} from './project-lemma-senses';
 import {verifiedInflection} from './verified-inflection';
 import {separateChineseApocopeGloss,separateEnglishApocopeGloss,verifiedChineseGlossLemma,verifiedDictionaryLemma} from './dictionary-lemma';
-import {resolveWordParts} from '@/lib/word-parts/resolve';
-import {readWordPartsEvidence} from './word-parts-index';
+import {resolveIndexedWordParts} from './word-parts-index';
 import {englishWordFormation} from '@/lib/english-word-formation';
 import type {Dictionary, DictionarySource} from '@/types/reading-tools';
 import sources from '../../../scripts/dictionaries/sources.json';
@@ -158,9 +157,8 @@ async function lookup(rawWord:string,signal:AbortSignal|undefined,language:Langu
  // the clicked word's definition, nor trigger an AI or network request.
  let wordParts: Dictionary['wordParts'];
  if (language==='en') {
-  const evidence=await readWordPartsEvidence(word).catch(()=>({}));
+  wordParts=await resolveIndexedWordParts(word,language)??undefined;
   signal?.throwIfAborted();
-  wordParts=resolveWordParts(word,language,evidence)??undefined;
  }
  const glosses=(displayedGlosses??definitions).map(g=>{
   // Only suppress a redundant POS tag when the dictionary already labels

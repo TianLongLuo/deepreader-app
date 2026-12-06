@@ -49,9 +49,21 @@ const stories: Readonly<Record<string,Gloss>>={
 };
 const silent=new Set(('apple apples applesauce book books water waters table tables happy take took taken taking splash sushi company companies accompany understand understood understanding understandings business businesses busy corner corners relate late later butterfly butter only hardly barely rarely likely through went saw news many never yesterday together cupboard recover return').split(' '));
 const valid=(word:string)=>/^[a-z]{2,45}(?:-[a-z]{1,15})?$/.test(word);
-export function resolveWordParts(raw:string,language:string,options:WordPartsOptions={}):WordPartsGuide|null{
+function reviewedGuide(lemma:string):WordPartsGuide|undefined{
+ if(Object.hasOwn(stories,lemma))return {lemma,parts:[],source:'editorial',story:stories[lemma]};
+ const curated=lookupRootGuide(lemma); if(curated)return curated;
+ const parts=local.get(lemma); if(parts)return {lemma,parts,source:'editorial'};
+}
+// null means deliberately silent; undefined means indexed evidence may matter.
+// This only considers the exact surface, never a guessed or shortcut lemma.
+export function exactWordPartsDecision(raw:string,language:string):WordPartsGuide|null|undefined{
  if(language!=='en' || !/^[A-Za-z-]+$/.test(raw.trim()))return null;
- const word=raw.trim().toLowerCase(); if(!valid(word) || silent.has(word))return null;
+ const word=raw.trim().toLowerCase();
+ return !valid(word)||silent.has(word)?null:reviewedGuide(word);
+}
+export function resolveWordParts(raw:string,language:string,options:WordPartsOptions={}):WordPartsGuide|null{
+ const exact=exactWordPartsDecision(raw,language);if(exact!==undefined)return exact;
+ const word=raw.trim().toLowerCase();
  const seen=new Set<string>();
  const candidates=[word];
  const enqueue=(v:string)=>{if(candidates.length<10 && valid(v) && !candidates.includes(v))candidates.push(v);};
@@ -59,10 +71,10 @@ export function resolveWordParts(raw:string,language:string,options:WordPartsOpt
  for(const v of options.lemmas??[])enqueue(v);
  for(let i=0;i<candidates.length;i++){
   const lemma=candidates[i]; if(seen.has(lemma))continue; seen.add(lemma);
-  if(silent.has(lemma))continue;
-  if(Object.hasOwn(stories,lemma))return {lemma,parts:[],source:'editorial',story:stories[lemma]};
-  const curated=lookupRootGuide(lemma); if(curated)return curated;
-  const parts=local.get(lemma); if(parts)return {lemma,parts,source:'editorial'};
+  if(i>0){
+   if(silent.has(lemma))continue;
+   const reviewed=reviewedGuide(lemma);if(reviewed)return reviewed;
+  }
   const edge=options.derivations&&Object.hasOwn(options.derivations,lemma)?options.derivations[lemma]:undefined;
   // -ly is not always an inflection; only follow an attested adverb edge. No
   // hint is shown unless its base itself leads to something worth learning.
