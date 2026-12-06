@@ -6,6 +6,7 @@ import {z} from 'zod';
 import {sharedRequest} from './cancellation';
 import {lookupDerivationalParts} from './derivational-data';
 import {verifiedInflection} from './verified-inflection';
+import {verifiedChineseGlossLemma,verifiedDictionaryLemma} from './dictionary-lemma';
 import {resolveWordParts} from '@/lib/word-parts/resolve';
 import {readWordPartsEvidence} from './word-parts-index';
 import {englishWordFormation} from '@/lib/english-word-formation';
@@ -41,39 +42,70 @@ async function readRecord(word:string,signal:AbortSignal|undefined,language:'en'
   });
  }
  signal?.throwIfAborted();
- const parsed=recordSchema.safeParse(Object.hasOwn(shard,word)?shard[word]:undefined);
- return parsed.success?parsed.data:undefined;
+ if(!Object.hasOwn(shard,word))return undefined;
+ const parsed=recordSchema.safeParse(shard[word]);
+ if(!parsed.success)throw new DictionaryError('本站词库读取失败，请稍后重试。',503);
+ return parsed.data;
 }
 
 function wiktionarySource(original:string,language:'en'|'es'):DictionarySource{
  return {source:'本站 Wiktionary 词库',sourceUrl:`https://en.wiktionary.org/wiki/${encodeURIComponent(original)}#${language==='es'?'Spanish':'English'}`,licenseUrl:sources.license,attribution:'Wiktionary contributors · CC BY-SA 3.0 · Compact Dictionaries / Teal Dulcet · 本站离线数据整理'};
 }
 
-export async function lookupDictionary(rawWord:string,signal?:AbortSignal,language:'en'|'es'='en',definitionLanguage:'en'|'zh'='en'):Promise<DictionaryEntry>{
+type Language='en'|'es';
+type DefinitionLanguage='en'|'zh';
+function citationFor(headword:string,language:Language,definitions:DefinitionLanguage):DictionarySource {
+ if(definitions==='en')return wiktionarySource(headword,language);
+ if(language==='en')return {source:'本站 ECDICT 英中词库',licenseUrl:chineseSources.englishSource.license,sourceUrl:chineseSources.englishSource.upstream,attribution:'ECDICT · Linwei · MIT · 本站筛选与分片'};
+ return {source:'本站中文 Wiktionary 西中词库',licenseUrl:chineseSources.license,sourceUrl:`https://zh.wiktionary.org/wiki/${encodeURIComponent(headword)}#西班牙語`,attribution:'中文维基词典贡献者 · CC BY-SA 4.0 · Kaikki.org / Wiktextract · 本站筛选与分片'};
+}
+// Machine consumers (POS and vocabulary sense identities) keep exact matching.
+export function lookupDictionary(word:string,signal?:AbortSignal,language:Language='en',definitionLanguage:DefinitionLanguage='en'){
+ return lookup(word,signal,language,definitionLanguage,false);
+}
+export function lookupReaderDictionary(word:string,signal?:AbortSignal,language:Language='en',definitionLanguage:DefinitionLanguage='en'){
+ return lookup(word,signal,language,definitionLanguage,true);
+}
+async function lookup(rawWord:string,signal:AbortSignal|undefined,language:Language,definitionLanguage:DefinitionLanguage,allowLemma:boolean):Promise<DictionaryEntry>{
  const word=dictionaryWordSchema.parse(rawWord);signal?.throwIfAborted();
  if(language!=='en'&&language!=='es')throw new DictionaryError('不支持的词库语言',400);
  if(definitionLanguage!=='en'&&definitionLanguage!=='zh')throw new DictionaryError('不支持的释义语言',400);
  const chinese=definitionLanguage==='zh',ecdict=chinese&&language==='en';
- const record=await readRecord(word,signal,language,definitionLanguage);
- if(!record)throw new DictionaryError(chinese?'本站中文词库暂未收录该词，可切换英文释义或查看语境解析。':'本站词库暂未收录该词，可尝试原形或查看语境释义。',404);
+ let record=await readRecord(word,signal,language,definitionLanguage);
+ let definitionLemma:string|undefined, surfaceEvidence:typeof record;
+ const otherLanguage:DefinitionLanguage=chinese?'en':'zh';
+ if(!record && allowLemma){
+  // The other local dictionary can supply a form-of link, never the translation.
+  // One evidence read and at most one lemma read; no suffix guessing or recursion.
+  surfaceEvidence=await readRecord(word,signal,language,otherLanguage);
+  if(surfaceEvidence){
+   const candidate=(chinese?verifiedDictionaryLemma:verifiedChineseGlossLemma)(word,language,surfaceEvidence[3]);
+   if(candidate){
+    record=await readRecord(candidate,signal,language,definitionLanguage);
+    if(record)definitionLemma=candidate;
+   }
+  }
+ }
+ if(!record)throw new DictionaryError(allowLemma?'所选词库未找到这个词或其可确认原形的释义。':'本站词库暂未收录该词。',404);
  const [original,sourcePhonetic,parts,definitions]=record;
- let englishGlosses=language==='en'&&!chinese?definitions:undefined;
- let phonetic=sourcePhonetic,phoneticSource:DictionarySource|undefined;
+ let englishGlosses=language==='en'&&!chinese&&!definitionLemma?definitions:undefined;
+ let phonetic=definitionLemma?'':sourcePhonetic,phoneticSource:DictionarySource|undefined;
  // ECDICT sometimes uses older notation, while some zh-Wiktionary records
  // omit pronunciation. Enrich only from the same headword and language.
- if(chinese&&(ecdict||!phonetic.trim())){
+ if(definitionLemma || (chinese&&(ecdict||!phonetic.trim()))){
   try{
-   const pronunciation=await readRecord(word,signal,language,'en');
-   if(language==='en') englishGlosses=pronunciation?.[3];
+   const pronunciation=surfaceEvidence??await readRecord(word,signal,language,'en');
+   const pronunciationLanguage=surfaceEvidence?otherLanguage:'en';
+   if(language==='en'&&pronunciationLanguage==='en')englishGlosses=pronunciation?.[3];
    const ipa=pronunciation?.[1].trim();
    if(pronunciation&&ipa&&/\/[^/\r\n]+\/|\[[^\]\r\n]+\]/.test(ipa)){
     phonetic=ipa;
-    phoneticSource=wiktionarySource(pronunciation[0],language);
+    phoneticSource=citationFor(pronunciation[0],language,pronunciationLanguage);
    }
   }catch{signal?.throwIfAborted();} // Optional enrichment must not hide the definitions.
  }
  signal?.throwIfAborted();
- const citation=ecdict?{source:'本站 ECDICT 英中词库',licenseUrl:chineseSources.englishSource.license,sourceUrl:chineseSources.englishSource.upstream,attribution:'ECDICT · Linwei · MIT · 本站筛选与分片'}:chinese?{source:'本站中文 Wiktionary 西中词库',licenseUrl:chineseSources.license,sourceUrl:`https://zh.wiktionary.org/wiki/${encodeURIComponent(original)}#西班牙語`,attribution:'中文维基词典贡献者 · CC BY-SA 4.0 · Kaikki.org / Wiktextract · 本站筛选与分片'}:wiktionarySource(original,language);
+ const citation=citationFor(original,language,definitionLanguage);
  // Enrichment is optional and shares the pronunciation read; no additional IO.
  let formation:Dictionary['formation'];
  if(language==='en' && !englishWordFormation(word,'en','en')){
@@ -88,5 +120,5 @@ export async function lookupDictionary(rawWord:string,signal?:AbortSignal,langua
   signal?.throwIfAborted();
   wordParts=resolveWordParts(word,language,evidence)??undefined;
  }
- return {word,...(formation?{formation}:{}),...(wordParts?{wordParts}:{}),phonetic,...(phoneticSource?{phoneticSource}:{}),meanings:[{partOfSpeech:parts.map(p=>pos[p]||p).join(' / '),definitions:definitions.map(definition=>({definition}))}],provider:ecdict?'local-ecdict':'local-wiktionary',sourceLanguage:language,definitionLanguage,...citation,datasetVersion:(chinese?chineseSources:sources).version};
+ return {word,...(definitionLemma?{definitionLemma}:{}),...(formation?{formation}:{}),...(wordParts?{wordParts}:{}),phonetic,...(phoneticSource?{phoneticSource}:{}),meanings:[{partOfSpeech:parts.map(p=>pos[p]||p).join(' / '),definitions:definitions.map(definition=>({definition}))}],provider:ecdict?'local-ecdict':'local-wiktionary',sourceLanguage:language,definitionLanguage,...citation,datasetVersion:(chinese?chineseSources:sources).version};
 }

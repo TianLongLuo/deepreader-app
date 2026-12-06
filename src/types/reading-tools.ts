@@ -36,6 +36,8 @@ export type WordFormationEvidence =
   | { word: string; kind: 'inflection'; base: string; form: 'plural' | 'past' | 'pastParticiple' | 'pastBoth' | 'ing' | 'thirdPerson' };
 
 export type Dictionary = {
+  /** Definitions and their citation belong to this lemma. The word and IPA remain the clicked form. */
+  definitionLemma?: string;
   definitionMissing?: boolean;
   sourceLanguage?: 'en'|'es';
   wordParts?: import('@/lib/word-parts/types').WordPartsGuide;

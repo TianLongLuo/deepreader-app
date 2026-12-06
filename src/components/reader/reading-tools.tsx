@@ -505,6 +505,7 @@ export default function ReadingTools({
                         {dictionary.phonetic}
                       </span>
                     </h3>
+                    {dictionary.definitionLemma && <p className="text-sm text-muted-foreground">原形：<span lang={sourceLanguage}>{dictionary.definitionLemma}</span></p>}
                     <p className="text-xs text-primary">词典 · {sourceLanguage === "es" ? "西班牙语词条" : "英语词条"}{dictionary.definitionLanguage === "zh" ? " · 中文释义" : " · 英文释义"}</p>
                     {dictionary.audioUrl && <audio controls src={dictionary.audioUrl} className="max-w-full"/>}
                     {dictionary.meanings.map((m, i) => (
@@ -567,6 +568,7 @@ export default function ReadingTools({
                           .slice(0, 6000),
                         phonetic: dictionary?.phonetic,
                         meanings: dictionary?.meanings || [],
+                        definitionLemma: dictionary?.definitionLemma,
                         aiExplanation:
                           wordAnswer?.word.toLowerCase() ===
                           word.trim().toLowerCase()

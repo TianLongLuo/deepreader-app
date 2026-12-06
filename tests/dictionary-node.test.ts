@@ -20,3 +20,13 @@ it('includes exact morphology in the existing dictionary response, in both displ
  expect((await lookupDictionary('through',undefined,'en')).formation).toBeUndefined();
  expect(network).not.toHaveBeenCalled();
 });
+it('enables lemma fallback only in the reader, using local evidence and the requested language',async()=>{
+ const {lookupReaderDictionary}=await import('@/server/reading-assistant/dictionary');
+ const network=vi.fn(()=>{throw Error('No upstream allowed')});vi.stubGlobal('fetch',network);
+ const entry=await lookupReaderDictionary('Tenemos',undefined,'es','zh');
+ expect(entry.meanings).toEqual((await lookupDictionary('tener',undefined,'es','zh')).meanings);
+ await expect(lookupDictionary('tenemos',undefined,'es','zh')).rejects.toMatchObject({status:404});
+ expect((await lookupReaderDictionary('tenemos',undefined,'es','en')).meanings).toEqual((await lookupDictionary('tenemos',undefined,'es','en')).meanings);
+ const c=new AbortController();c.abort();await expect(lookupReaderDictionary('tenemos',c.signal,'es','zh')).rejects.toMatchObject({name:'AbortError'});
+ expect(network).not.toHaveBeenCalled();
+});

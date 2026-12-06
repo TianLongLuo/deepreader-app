@@ -8,7 +8,7 @@ import {
   DictionaryError,
   dictionaryWordSchema,
   spanishDictionaryWordSchema,
-  lookupDictionary,
+  lookupReaderDictionary,
 } from "@/server/reading-assistant/dictionary";
 
 export async function GET(req: Request) {
@@ -29,7 +29,7 @@ export async function GET(req: Request) {
       );
     let entry:Dictionary;
     try {
-      entry = await lookupDictionary(word.data, req.signal, language, definitionLanguage);
+      entry = await lookupReaderDictionary(word.data, req.signal, language, definitionLanguage);
     } catch(error) {
       if (!(error instanceof DictionaryError) || error.status !== 404 || language !== 'en' || params.get('includeWordPartsOnMiss') !== '1') throw error;
       req.signal.throwIfAborted();

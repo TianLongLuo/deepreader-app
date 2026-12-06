@@ -1,0 +1,89 @@
+import {describe, expect, it} from 'vitest';
+import {verifiedDictionaryLemma as lemma, verifiedChineseGlossLemma as fromZh} from '@/server/reading-assistant/dictionary-lemma';
+
+// The compact dictionaries provide English-language morphology metadata for
+// both languages. These examples are actual records, not suffix-generations.
+describe('unique dictionary-attested lookup lemmas',()=>{
+ it.each([
+  ['tenemos','first-person plural present indicative of tener','tener'],
+  ['vimos','first-person plural preterite indicative of ver','ver'],
+  ['entendieron','third-person plural preterite indicative of entender','entender'],
+  ['vivimos','first-person plural present/preterite indicative of vivir','vivir'],
+  ['seríamos','first-person plural conditional of ser','ser'],
+  ['piensa','inflection of pensar:','pensar'],
+  ['seamos','inflection of ser:','ser'],
+  ['oímos','first-person plural present/preterite indicative of oi\u0301r','oír'],
+  ['dímelo','second-person singular imperative of decir combined with indirect object me and direct object lo','decir'],
+  ['háblame','second-person singular imperative of hablar combined with me','hablar'],
+  ['teniéndolo','gerund of tener combined with lo','tener'],
+  ['tenerlo','infinitive of tener combined with lo','tener'],
+  ['mariposas','plural of mariposa','mariposa'],
+  ['pequeñas','feminine plural of pequeño','pequeño'],
+ ])('uses the indicated Spanish dictionary entry for %s',(surface,gloss,target)=>{
+  expect(lemma(surface,'es',[gloss])).toBe(target);
+ });
+ it('coalesces compatible glosses pointing to exactly the same headword',()=>{
+  expect(lemma('bonitos','es',['masculine plural of bonito','plural of bonito'])).toBe('bonito');
+  expect(lemma('wrote','en',['simple past of write','(now colloquial and nonstandard) past participle of write'])).toBe('write');
+  expect(lemma('dresses','en',['plural of dress','third-person singular simple present indicative of dress'])).toBe('dress');
+ });
+ it.each([
+  ['employees','plural of employee','employee'],
+  ['kept','simple past and past participle of keep','keep'],
+  ['re-ran','simple past of re-run','re-run'],
+  ['sneeziest','superlative form of sneezy: most sneezy','sneezy'],
+  ['taller','comparative form of tall: more tall','tall'],
+ ])('recognizes attested English inflections for %s',(surface,gloss,target)=>{
+  expect(lemma(surface,'en',[gloss])).toBe(target);
+ });
+ it('rejects homographs, real independent senses, non-inflectional relations and malformed evidence',()=>{
+  expect(lemma('fui','es',['first-person singular preterite indicative of ir','first-person singular preterite indicative of ser'])).toBeUndefined();
+  expect(lemma('lives','en',['plural of life','third-person singular simple present indicative of live'])).toBeUndefined();
+  expect(lemma('luces','es',['plural of luz','second-person singular present indicative of lucir'])).toBeUndefined();
+  expect(lemma('trabajo','es',['work, job','first-person singular present indicative of trabajar'])).toBeUndefined();
+  expect(lemma('saw','en',['A tool used for cutting hard substances.','simple past of see'])).toBeUndefined();
+  expect(lemma('fué','es',['superseded spelling of fue, deprecated in 1952 by the Royal Spanish Academy'])).toBeUndefined();
+  expect(lemma('importantly','en',['In an important manner.'])).toBeUndefined();
+  expect(lemma('bonitas','es',[])).toBeUndefined();
+  expect(lemma('tiene','es',['third-person singular present indicative of tener and another verb'])).toBeUndefined();
+  expect(lemma('dímelo','es',['second-person singular imperative of decir combined with words borrowed from somewhere'])).toBeUndefined();
+  expect(lemma('tomaré','es',['inflection of tomaré:'])).toBeUndefined();
+ });
+});
+
+describe('unambiguous Chinese dictionary form-of evidence',()=>{
+ it.each([
+  ['hablamos','hablar 的第一人稱複數現在時/簡單過去時直陳式','hablar'],
+  ['oímos','oír 的第一人称复数现在时/简单过去时直陈式','oír'],
+  ['trastabillease','trastabillear 的第一人稱/第三人稱單數過去未完成時虛擬式','trastabillear'],
+  ['revoloteés','revolotear 的第二人稱單數voseo現在時虛擬式','revolotear'],
+  ['tangido','tangir 的過去時分詞','tangir'],
+  ['sofocados','sofocado 的陽性複數','sofocado'],
+ ])('recognizes written Spanish form metadata for %s',(w,gloss,base)=>{
+   expect(fromZh(w,'es',[gloss])).toBe(base);
+ });
+ it('accepts English metadata with no independent or competing senses',()=>{
+  expect(fromZh('bonuses','en',['n. bonus的复数形式'])).toBe('bonus');
+  expect(fromZh('pharynges','en',['pharynx 的复数'])).toBe('pharynx');
+  expect(fromZh('spilled','en',['spill的过去式和过去分词'])).toBe('spill');
+  expect(fromZh('larger','en',['large的比较级'])).toBe('large');
+  expect(fromZh('happiest','en',['happy的最高级'])).toBe('happy');
+  expect(fromZh('biggest','en',['big的最高级'])).toBe('big');
+  expect(fromZh('best','en',['good的最高级'])).toBe('good');
+  expect(fromZh('outbade','en',['outbid的过去式'])).toBe('outbid');
+  expect(fromZh('vertigines','en',['vertigo 的复数'])).toBe('vertigo');
+ });
+ it('vetoes visibly misspelled degree headwords in the shipped ECDICT records',()=>{
+  expect(fromZh('hareiest','en',['hardy 的最高级'])).toBeUndefined();
+  expect(fromZh('chilliset','en',['chilly 的最高级'])).toBeUndefined();
+ });
+ it('rejects partial, ambiguous, cross-language and non-inflectional Chinese evidence',()=>{
+  expect(fromZh('shoded','en',['shoe 的过去式和过去分词','adj. 穿着鞋的'])).toBeUndefined();
+  expect(fromZh('llamé','es',['第一人稱單數簡單過去時直陳式'])).toBeUndefined();
+  expect(fromZh('viejitas','es',['viejito 的陰性複數','viejita 的複數'])).toBeUndefined();
+  expect(fromZh('chicas','es',['chico 的陰性等價詞'])).toBeUndefined();
+  expect(fromZh('cafés','es',['cafe 或 café 的複數'])).toBeUndefined();
+  expect(fromZh('spilled','en',['溢出的；spill的过去式和过去分词'])).toBeUndefined();
+  expect(fromZh('hablamos','en',['hablar 的第一人稱複數現在時直陳式'])).toBeUndefined();
+ });
+});

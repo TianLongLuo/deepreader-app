@@ -7,7 +7,7 @@ import DictionaryDisclosure from './dictionary-disclosure';
 import {Star,Volume2} from 'lucide-react';
 import {useReaderStore} from '@/hooks/use-reader-store';
 import {readingRequest} from './reading-tools';
-import {savedLookupPayload} from './lookup-session';
+import {dictionaryLookupFailure,savedLookupPayload,type DictionaryFailure} from './lookup-session';
 import {useReadingAnswerStream} from '@/hooks/use-reading-answer-stream';
 import type {LookupPronunciation} from './use-lookup-pronunciation';
 import {FormattedText} from '@/components/ui/formatted-text';
@@ -20,7 +20,7 @@ export default function WordLookupContent({userId,workspaceId,documentId,selecti
  const contextual=useReadingAnswerStream(),additional=useReadingAnswerStream();
  const {answer,draft,busy:contextBusy,error:contextError,start:startContext,stop:stopContext}=contextual;
  const {answer:extraAnswer,draft:extraDraft,busy:extraBusy,error:extraError,start:startExtra,stop:stopExtra,reset:resetExtra}=additional;
- const [errors,setErrors]=useState<Record<string,string>>({}),[pending,setPending]=useState({dictionary:true});
+ const [failure,setFailure]=useState<DictionaryFailure|null>(null),[pending,setPending]=useState({dictionary:true});
  const generation=useRef(0);
 
  const [contextRetry,setContextRetry]=useState(0),[dictionaryRetry,setDictionaryRetry]=useState(0);
@@ -47,17 +47,17 @@ export default function WordLookupContent({userId,workspaceId,documentId,selecti
   return stopContext;
  },[workspaceId,userId,word,context,previousText,nextText,location,sourceLanguage,explanationLanguage,bilingualMode,readingLevel,documentId,contextRetry,startContext,stopContext]);
  useEffect(()=>{
-  const c=new AbortController();setResponse(null);setErrors({});setPending({dictionary:Boolean(word)});
+  const c=new AbortController();setResponse(null);setFailure(null);setPending({dictionary:Boolean(word)});
   if(word)void readingRequest('/api/dictionary?word='+encodeURIComponent(word.normalize('NFC'))+'&language='+sourceLanguage+'&definitionLanguage='+definitionLanguage+(sourceLanguage==='en'?'&includeWordPartsOnMiss=1':''),{signal:c.signal})
    .then((data:Dictionary)=>{
     if(c.signal.aborted)return;
     if(typeof data.word!=='string'||normalizeHeadword(data.word)!==headword||(data.sourceLanguage&&data.sourceLanguage!==sourceLanguage)||
      (data.definitionLanguage&&data.definitionLanguage!==definitionLanguage)){
-     setErrors({dictionary:'本站词库返回的词条不匹配，请重试。'});return;
+     setFailure({message:'本站词库返回的词条不匹配，请重试。',retryable:true});return;
     }
     setResponse({key:lookupKey,value:data});
    })
-   .catch(error=>{if(!c.signal.aborted)setErrors({dictionary:error?.status===404?'本站词库暂未收录该词，可尝试原形。':'本站词库暂不可用，请重试。'});})
+   .catch(error=>{if(!c.signal.aborted)setFailure(dictionaryLookupFailure(error));})
    .finally(()=>{if(!c.signal.aborted)setPending({dictionary:false});});
   return()=>c.abort();
  },[word,sourceLanguage,bilingualMode,dictionaryRetry,lookupKey,headword,definitionLanguage]);
@@ -80,7 +80,17 @@ export default function WordLookupContent({userId,workspaceId,documentId,selecti
   {guide&&<WordPartsNote key={lookupKey} guide={guide} word={headword} language={definitionLanguage}/>}
   {pronunciation.notice&&<p role="status" className="mb-2 text-xs text-muted-foreground">{pronunciation.notice}</p>}
   {notice&&<p role="status" className="mb-3 text-xs text-muted-foreground">{notice}</p>}
-  <DictionaryDisclosure key={userId} userId={userId} summary={<>词典释义 · {bilingualMode?'中文':'英文'}{dictionary?.meanings[0]?.partOfSpeech?` · ${dictionary.meanings[0].partOfSpeech}`:''}</>}><section aria-label="词典释义" className="py-2">{pending.dictionary?<p role="status">正在查词…</p>:errors.dictionary?<p className="text-muted-foreground">{errors.dictionary}<button className="ml-2 text-primary" onClick={()=>setDictionaryRetry(n=>n+1)}>重试</button></p>:dictionary?.definitionMissing?<p className="text-muted-foreground">本站词库暂未收录该词的{bilingualMode?'中文':'英文'}释义。</p>:dictionary?.meanings.map((m,i)=><div key={i} className="mb-3"><span className="italic text-muted-foreground">{m.partOfSpeech}</span>{m.definitions.map((d,j)=><p key={j} className="mt-1 leading-6">{d.definition}</p>)}</div>)}</section></DictionaryDisclosure>
+  <DictionaryDisclosure key={userId} userId={userId} summary={<>词典释义 · {bilingualMode?'中文':'英文'}{dictionary?.meanings[0]?.partOfSpeech?` · ${dictionary.meanings[0].partOfSpeech}`:''}</>}>
+   <section aria-label="词典释义" className="py-2">
+    {pending.dictionary?<p role="status">正在查词…</p>
+     :failure?<p className="text-muted-foreground">{failure.message}{failure.retryable&&<button className="ml-2 text-primary" onClick={()=>setDictionaryRetry(n=>n+1)}>重试</button>}</p>
+     :dictionary?.definitionMissing?<p className="text-muted-foreground">本站词库暂未收录该词的{bilingualMode?'中文':'英文'}释义。</p>
+     :dictionary&&<>
+      {dictionary.definitionLemma&&<p className="mb-1 text-sm text-muted-foreground">原形：<span lang={sourceLanguage} className="font-medium text-foreground [overflow-wrap:anywhere]">{dictionary.definitionLemma}</span></p>}
+      {dictionary.meanings.map((m,i)=><div key={i} className="mb-3"><span className="italic text-muted-foreground">{m.partOfSpeech}</span>{m.definitions.map((d,j)=><p key={j} className="mt-1 leading-6">{d.definition}</p>)}</div>)}
+     </>}
+   </section>
+  </DictionaryDisclosure>
   <section aria-label="语境解析" className="mt-3 border-t border-border py-3"><h3 className="mb-2 text-xs font-medium text-muted-foreground">在这句话中</h3>{(answer?.answer||draft)&&<FormattedText text={answer?.answer||draft}/>} {contextBusy&&<p role="status" className="text-xs text-muted-foreground">正在结合上下文理解…</p>}{contextError&&<div role="alert" className="mt-2 text-sm">{contextError}<a className="ml-1 text-primary" href="/settings/ai">查看设置</a><button className="ml-2 text-primary" onClick={()=>setContextRetry(n=>n+1)}>重试</button></div>}</section>
   <details className="mt-3 text-sm"><summary className="cursor-pointer text-muted-foreground">查看原文</summary><blockquote className="mt-2 border-l-2 border-primary/30 pl-3 leading-6 text-muted-foreground [overflow-wrap:anywhere]">{excerpt}</blockquote></details>
   <details className="mt-4 border-t border-border pt-3"><summary className="cursor-pointer text-xs text-muted-foreground">进一步理解</summary><div className="my-3 flex flex-wrap gap-2">{['例句','常见搭配','词根与词源','近义词辨析'].map(topic=><button key={topic} className="native-action" disabled={extraBusy} onClick={()=>void expand(topic)}>{sourceLanguage==='en'&&topic==='词根与词源'?'向 AI 问词源':topic}</button>)}</div>{(extraAnswer?.answer||extraDraft)&&<FormattedText text={extraAnswer?.answer||extraDraft}/>} {extraBusy&&<p role="status" className="text-xs text-muted-foreground">正在解析…</p>}{extraError&&<p role="alert" className="text-xs text-muted-foreground">{extraError}</p>}</details>

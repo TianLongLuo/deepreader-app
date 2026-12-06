@@ -281,3 +281,47 @@ it.each([['B','work-a'],['A','work-b']])('isolates family, in-flight save and co
  expect(first()).toMatch(/^constructive /);
  expect(dictionaryCalls).toBe(2);expect(contextCalls).toBe(2);
 });
+
+it('labels the lemma only for definitions; speech, context and saving stay with the clicked word',async()=>{
+ useReaderStore.setState({sourceLanguage:'es',bilingualMode:true});
+ const play=vi.fn(),save=vi.fn().mockResolvedValue(undefined);
+ const requests:{word:string|null;source:string}[]=[];
+ const context='Lo tenemos.';
+ vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+  if(url.startsWith('/api/dictionary?')){
+   const word=new URL(url,'http://localhost').searchParams.get('word');
+   requests.push({source:'dictionary',word});
+   return Response.json({word,definitionLemma:word==='tenemos'?'tener':undefined,sourceLanguage:'es',definitionLanguage:'zh',
+    meanings:[{partOfSpeech:'verb',definitions:[{definition:'有；拥有'}]}]});
+  }
+  requests.push({source:'context',word:JSON.parse(String(init?.body)).targetWord});
+  return answer('在这里是“我们有”的意思。');
+ });
+ const show=(word:string)=><WordLookupContent userId="fixture" documentId="book" selection={{text:word,location:'p1',contextText:context}}
+  entries={[]} onSave={save} pronunciation={{notice:'',play}}/>;
+ const page=render(show('tenemos'));
+ await screen.findByText('有；拥有');await screen.findByText('在这里是“我们有”的意思。');
+ const dictionary=screen.getByRole('region',{name:'词典释义'});
+ expect(dictionary.firstElementChild?.textContent).toBe('原形：tener');
+ expect(within(dictionary).getByText('tener').lang).toBe('es');
+ expect(screen.getByRole('heading',{name:'tenemos'})).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'朗读单词'}));
+ expect(play).toHaveBeenCalledWith('tenemos','es',undefined);
+ fireEvent.click(screen.getByRole('button',{name:'收藏单词'}));await screen.findByText('已加入生词');
+ expect(save.mock.calls[0][1]).toBe('tenemos');
+ expect(JSON.parse(save.mock.calls[0][2])).toMatchObject({word:'tenemos',definitionLemma:'tener',context,dictionaryAvailable:true});
+ expect(requests).toHaveLength(2);expect(requests.every(r=>r.word==='tenemos')).toBe(true);
+ page.rerender(show('tener'));
+ await screen.findByText('有；拥有');
+ expect(dictionary.textContent).not.toContain('原形：');
+});
+
+it('explains a definitive dictionary miss after checking the lemma; retry is for transient failures',async()=>{
+ useReaderStore.setState({sourceLanguage:'es',bilingualMode:true});
+ vi.stubGlobal('fetch',async(url:string)=>url.startsWith('/api/dictionary?')?failed(404):answer('Context still works.'));
+ render(view('qzxv','qzxv'));
+ const block=screen.getByRole('region',{name:'词典释义'});
+ await screen.findByText('Context still works.');
+ expect(block.textContent).toContain('词库未找到这个词或其原形的释义。');
+ expect(within(block).queryByRole('button',{name:'重试'})).toBeNull();
+});
