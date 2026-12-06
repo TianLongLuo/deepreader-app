@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {createElement} from 'react';
-import {act,cleanup,fireEvent,render,renderHook,screen} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,renderHook,screen,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import WordLookupContent from '@/components/reader/word-lookup-content';
 import AppearanceSettings from '@/components/settings/appearance-settings';
@@ -60,10 +60,11 @@ it('starts auto speech within the lookup handler and cancels it when a new word 
  h.rerender({enabled:true});
  act(()=>{h.result.current.onLookup('casa','es');expect(spoken[0]).toMatchObject({text:'casa',lang:'es-ES'});});
  const done=spoken[0].onend;
- act(()=>{h.result.current.onLookup('hello','en');expect(spoken[1]).toMatchObject({text:'hello',lang:'en-US'});});
+ act(()=>h.result.current.onLookup('hello','en'));await waitFor(()=>expect(spoken[1]).toMatchObject({text:'hello',lang:'en-US'}));
  expect(spoken[0].onend).toBeNull();
  await act(async()=>done?.());expect(h.result.current.notice).toBe('');
  cancel.mockClear();h.rerender({enabled:false});expect(cancel).toHaveBeenCalledTimes(1);
  act(()=>{void h.result.current.play('hello','en');});
+ await waitFor(()=>expect(spoken).toHaveLength(3));
  cancel.mockClear();h.unmount();expect(cancel).toHaveBeenCalledTimes(1);
 });

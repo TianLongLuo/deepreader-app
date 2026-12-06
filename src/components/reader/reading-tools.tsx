@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
 import DictionaryFormNote from "./dictionary-form-note";
-import { speakInBrowser } from "./language-tools";
+import { useLookupPronunciation } from "./use-lookup-pronunciation";
 import {requestReadingAnswer} from '@/lib/reading-stream-session';
 import type {ReadingRequest} from '@/server/reading-assistant/service';
 import { useReaderStore } from "@/hooks/use-reader-store";
@@ -74,6 +74,8 @@ export default function ReadingTools({
   useEffect(()=>setTab(initialTab),[initialTab]);
   const [query, setQuery] = useState("");
   const [word, setWord] = useState("");
+  const {play:playWord,stop:stopWord,notice:voiceNotice,onLookup:resetWord} = useLookupPronunciation(false);
+  useEffect(()=>{resetWord('',sourceLanguage);return stopWord;},[word,open,tab,sourceLanguage,resetWord,stopWord]);
   const [wordAnswer, setWordAnswer] = useState<{
     word: string;
     answer: Answer;
@@ -484,7 +486,8 @@ export default function ReadingTools({
                   />
                   <button className={button} disabled={!word.trim() || busy}>查词</button>
                 </form>
-                <button type="button" className={button} disabled={!word.trim()} onClick={()=>{setError("");void speakInBrowser(word.trim(),sourceLanguage).catch(error=>setError(error.message));}}>朗读单词</button>
+                <button type="button" className={button} disabled={!word.trim()} onClick={()=>void playWord(word.trim(),sourceLanguage,dictionary?.audioUrl)}>朗读单词</button>
+                {voiceNotice&&<p role="status" className="text-xs text-muted-foreground">{voiceNotice}</p>}
                 {!wordAnswer&&wordDraft&&<div className="rounded-xl bg-card p-4"><p className="whitespace-pre-wrap text-sm leading-7">{wordDraft}</p><p role="status" className="mt-2 text-xs text-muted-foreground">{busy?"正在生成…":"已显示内容尚未校验"}</p></div>}
                 {wordAnswer && (
                   <div className="rounded-xl bg-card p-4">

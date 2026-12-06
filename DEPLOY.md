@@ -17,6 +17,17 @@
 
 AI 密钥在管理员后台配置。注册后可直接阅读；能否使用共享 AI / 修改个人 AI 设置由管理员控制。无外部词典接口依赖，已有释义与音标随站点文件提供；AI 语境解析仍需要模型服务。
 
+## 单词发音：安装离线后备引擎
+
+在运行 DeepReader 的 **Ubuntu 服务器**（容器部署则在应用镜像内）安装 `espeak-ng`，无需在 Windows 客户端安装语音包。缺少设备语音时，已登录浏览器可用同源 `POST /api/pronunciation` 取得单词的 WAV；这条路径只发送所点的单词和英／西语标记，不调用外部词典、AI 或 MiMo；服务端不保存或记录单词。须保留浏览器的 Origin 以及下例的 Host 与 X-Forwarded-Proto 代理头。
+
+```bash
+sudo apt-get update && sudo apt-get install --no-install-recommends espeak-ng
+npm test -- tests/word-pronunciation-service.test.ts
+```
+
+服务优先使用 `/usr/bin/espeak-ng`，文件缺失时使用 `/usr/bin/espeak`。上述测试在安装引擎后应实际运行（而非跳过）“installed offline engine”用例，检查 `Petunia`（美式英语）和 `niño`（西语）生成长度正确、非静音的 WAV。两者均未安装时接口返回 503；每个 Node 进程最多同时合成 4 个词，超限立即返回 429。升级无需数据库迁移、API 密钥或调整既有 MiMo 语音设置。
+
 ## 反向代理示例
 在已有 HTTPS Nginx server 块中设置：
 ```
