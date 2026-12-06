@@ -56,6 +56,8 @@ import { useReaderStore } from '@/hooks/use-reader-store';
 import { cn } from '@/lib/utils';
 import ExplanationPanel from './explanation-panel';
 import PdfOriginalView from './pdf-original-view';
+import BookmarkList from './bookmark-list';
+import {nextBookmarkLabel} from './bookmark-label';
 import ReaderToolbar,{requestReaderChrome} from './reader-toolbar';
 import {createBookPageTurn} from './book-page-turn';
 import {createBookWheelInput} from './book-wheel-input';
@@ -1070,6 +1072,7 @@ export default function ReaderLayout({
   });
   const [tocItems, setTocItems] = useState<TocItem[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const addBookmarkButton = useRef<HTMLButtonElement>(null);
   const [immersive, setImmersive] = useState(false);
   const [pdfPageJumpValue, setPdfPageJumpValue] = useState('');
   const [pdfViewMode, setPdfViewMode] = useState<'text' | 'original'>('text');
@@ -1098,7 +1101,7 @@ export default function ReaderLayout({
     setSelectedParagraph(null);
     setPdfJumpError('');
   }, []);
-  const userBookmarks: UserBookmark[] = entries.filter(e=>e.kind==='bookmark'&&e.location).map(e=>({id:e.id,label:e.text,location:e.location!,createdAt:e.createdAt}));
+  const userBookmarks = useMemo<UserBookmark[]>(()=>entries.filter(e=>e.kind==='bookmark'&&e.location).map(e=>({id:e.id,label:e.text,location:e.location!,createdAt:e.createdAt})),[entries]);
   const [pdfTextState, setPdfTextState] = useState<PdfTextState>({
     status: document.fileType === 'PDF' ? 'loading' : 'idle',
     paragraphs: [],
@@ -2148,9 +2151,18 @@ export default function ReaderLayout({
     const data = await readingRequest('/api/documents/'+document.id+'/reading',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,text,note,location:entryLocation||(document.fileType==='PDF'?getVisiblePdfBookmarkTarget()?.location:progressRef.current.location)||''})});
     setEntries(current=>[data.item,...current.filter(item=>item.id!==data.item.id)]);
   },[document.id,document.fileType,getVisiblePdfBookmarkTarget]);
+  const deleteReadingEntry = useCallback(async (id:string) => {
+    try {
+      await readingRequest('/api/documents/'+encodeURIComponent(document.id)+'/reading?entryId='+encodeURIComponent(id),{method:'DELETE'});
+    } catch (error) {
+      // Another tab may already have removed it, or the first successful response was lost.
+      if (!(error instanceof Error && 'status' in error && error.status === 404)) throw error;
+    }
+    setEntries(items=>items.filter(item=>item.id!==id));
+  },[document.id]);
   const handleAddBookmark = useCallback(() => {
     let bookmarkLocation: string | null = null;
-    let suggestedLabel = `Bookmark ${userBookmarks.length + 1}`;
+    let suggestedLabel = nextBookmarkLabel(userBookmarks);
 
     if (document.fileType === 'PDF') {
       const pdfTarget = getVisiblePdfBookmarkTarget();
@@ -2190,7 +2202,7 @@ export default function ReaderLayout({
     location,
     selectedParagraph?.text,
     tocItems,
-    userBookmarks.length,
+    userBookmarks,
     saveReadingEntry,
   ]);
 
@@ -2508,6 +2520,7 @@ export default function ReaderLayout({
                 <button
                   type="button"
                   disabled={!readingReady || (document.fileType === 'PDF' && pdfViewMode === 'original' && pdfReadyPage !== pdfOriginalPage)}
+                  ref={addBookmarkButton}
                   onClick={handleAddBookmark}
                   className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted    "
                 >
@@ -2547,22 +2560,13 @@ export default function ReaderLayout({
                     <BookmarkPlus className="h-3.5 w-3.5" />
                     我的书签
                   </div>
-                  <div className="space-y-2">
-                    {userBookmarks.length > 0 ? (
-                      userBookmarks.map((bookmark) => (
-                        <button
-                          key={bookmark.id}
-                          type="button"
-                          onClick={() => handleBookmarkSelect(bookmark)}
-                          className="block w-full rounded-2xl border border-border bg-card px-3 py-3 text-left transition-colors hover:bg-muted   "
-                        >
-                          <p className="text-sm font-medium">{bookmark.label}</p>
-                          <p className="mt-1 text-xs text-foreground ">
-                            {new Date(bookmark.createdAt).toLocaleString()}
-                          </p>
-                        </button>
-                      ))
-                    ) : document.fileType === 'PDF' ? (
+                  <BookmarkList
+                    key={JSON.stringify([currentUser.workspaceId,currentUser.id,document.id])}
+                    bookmarks={userBookmarks}
+                    onSelect={handleBookmarkSelect}
+                    onDelete={deleteReadingEntry}
+                    onEmptyFocus={()=>addBookmarkButton.current?.focus({preventScroll:true})}
+                    emptyState={document.fileType === 'PDF' ? (
                       <div className="rounded-2xl border border-dashed border-border px-3 py-4 ">
                         <p className="text-sm text-foreground ">
                           还没有书签。
@@ -2596,12 +2600,8 @@ export default function ReaderLayout({
                           </button>
                         </div>
                       </div>
-                    ) : (
-                      <p className="rounded-2xl border border-dashed border-border px-3 py-4 text-sm text-foreground  ">
-                        还没有书签。
-                      </p>
-                    )}
-                  </div>
+                    ) : undefined}
+                  />
                 </div>
               </div>
               </div>
@@ -2627,7 +2627,7 @@ export default function ReaderLayout({
         getContext={()=>visibleNoteContext(containerRef.current,document.fileType==='EPUB'?'epub':pdfViewMode==='text'?'pdf-text':'pdf-original',currentPdfPage)} quote={toolSelection?.text}
         onClose={()=>{setNotebookOpen(false);requestReaderChrome('show');requestAnimationFrame(()=>containerRef.current?.querySelector<HTMLButtonElement>('[aria-controls="reader-notebook"]')?.focus({preventScroll:true}));}}/>
       {<ReaderUtilities open={utilityOpen} onClose={()=>setUtilityOpen(false)}><ReadingTools paragraphAnalysis={supportsGroups?{checked:readingPreferences.preferences.paragraphAnalysis,paused:effectiveFlip,onChange:readingPreferences.setParagraphAnalysis}:undefined} initialTab={utilityTab} documentId={document.id} selection={toolSelection} open={utilityOpen} embedded onOpen={()=>{setShowDetailed(false);setToolsOpen(true);}} onClose={()=>setUtilityOpen(false)} entries={entries} onSave={saveReadingEntry}
-        onDelete={async id=>{await readingRequest('/api/documents/'+document.id+'/reading?entryId='+encodeURIComponent(id),{method:'DELETE'});setEntries(items=>items.filter(item=>item.id!==id));}}
+        onDelete={deleteReadingEntry}
         onJump={jumpReading} onDetailed={!paragraphAnalysisActive?undefined:()=>{if(!analysisRef.current)return;if(toolSelection)setSelectedParagraph({key:toolSelection.location,text:toolSelection.text,preferredPanelSide:'right',anchorY:100,paragraphBounds:{left:24,top:80,right:320,bottom:160}});setToolsOpen(false);setShowDetailed(true);}} onRestoreSelection={setToolSelection}
         onQuote={quote=>{const content=epubContentsRef.current.find(c=>originalText(c.document.body).includes(quote));if(content){const node=Array.from(content.document.querySelectorAll('p,li')).find(e=>originalText(e).includes(quote));node?.scrollIntoView({block:'center'});if(node) {(node as HTMLElement).style.backgroundColor='rgba(0,122,255,.15)';}}else{const paragraph=pdfTextState.paragraphs.find(p=>p.text.includes(quote));if(paragraph)jumpToPdfBookmark(getPdfSelectionKey(document.id,paragraph.id));}}}/></ReaderUtilities>}
       <StudyDock flow={document.fileType==='PDF'?'vertical':flow} kind={showDetailed?'paragraph':'word'} anchorHandle={toolSelection?.anchorHandle} onReturnToSource={()=>toolSelection&&jumpReading(toolSelection.location)} anchor={toolSelection?.anchor} open={!effectiveFlip&&(showDetailed?Boolean(paragraphAnalysisActive&&selectedParagraph):toolsOpen)} side={(showDetailed?selectedParagraph?.preferredPanelSide:toolSelection?.side)||'right'} title={showDetailed?'段落结构与语法':'语境查词 · 阅读工具'} onClose={()=>{setToolsOpen(false);setShowDetailed(false);closeExplanationPanel();}} panel={effectiveFlip||(showDetailed&&!paragraphAnalysisActive)?null:selectedParagraph && showDetailed ? (

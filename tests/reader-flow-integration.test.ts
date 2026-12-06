@@ -297,3 +297,33 @@ it('anchors an explicitly selected PDF word to its range even when the release i
    if(previous)Object.defineProperty(Range.prototype,'getClientRects',previous);else Reflect.deleteProperty(Range.prototype,'getClientRects');
  }
 });
+
+it('deletes only the chosen bookmark from the contents drawer, without navigating; it stays gone after reopening the book',async()=>{
+ const rows=[
+  {id:'mark+2',kind:'bookmark',text:'二号',location:end,note:null,createdAt:'2026-12-01T12:00:02Z'},
+  {id:'mark-1',kind:'bookmark',text:'一号',location:anchor,note:null,createdAt:'2026-12-01T12:00:01Z'}];
+ const deleted:string[]=[];
+ vi.stubGlobal('fetch',async(url:string,options?:RequestInit)=>{
+  if(url.startsWith('/api/documents/book/reading?') && options?.method==='DELETE'){
+   deleted.push(url);const id=new URL(url,'http://localhost').searchParams.get('entryId');
+   const i=rows.findIndex(r=>r.id===id);if(i<0)return Response.json({error:'Entry not found'},{status:404});
+   rows.splice(i,1);return Response.json({success:true});
+  }
+  return Response.json({items:rows,progress:{location:anchor,percentage:30}});
+ });
+ const open=async(view:ReturnType<typeof mount>)=>{
+  await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')).toBe('ready'));
+  openBar();fireEvent.click(screen.getByRole('button',{name:'打开目录与书签'}));
+ };
+ const view=mount();await open(view);const r=fixture.instances.at(-1)!;const display=vi.spyOn(r,'display');
+ fireEvent.click(await screen.findByRole('button',{name:'删除书签：二号'}));
+ fireEvent.click(screen.getByRole('button',{name:'取消'}));expect(deleted).toEqual([]);
+ fireEvent.click(screen.getByRole('button',{name:'删除书签：二号'}));
+ fireEvent.click(screen.getByRole('button',{name:'确认删除'}));
+ await waitFor(()=>expect(screen.queryByRole('button',{name:'删除书签：二号'})).toBeNull());
+ expect(deleted).toEqual(['/api/documents/book/reading?entryId=mark%2B2']);
+ expect(display).not.toHaveBeenCalled();expect(screen.getByRole('button',{name:'删除书签：一号'})).toBeTruthy();
+ view.unmount();const restored=mount();await open(restored);
+ expect(await screen.findByRole('button',{name:'删除书签：一号'})).toBeTruthy();
+ expect(screen.queryByRole('button',{name:'删除书签：二号'})).toBeNull();
+});
