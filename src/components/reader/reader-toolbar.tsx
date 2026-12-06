@@ -18,10 +18,11 @@ export type ReadingToggle = {active:boolean; toggle:()=>void};
 type QuickReadingControls = {
   meaning?: ReadingToggle;
   flip?: ReadingToggle;
+  bilingual?: ReadingToggle & {needsConsent:boolean;status:'idle'|'loading'|'ready'|'error';retry:()=>void};
   vertical?: ReadingToggle;
   notebook: ReadingToggle;
 };
-const quickLabels = {meaning:'意群阅读',flip:'语义翻牌',vertical:'垂直阅读',notebook:'笔记'} as const;
+const quickLabels = {meaning:'意群阅读',flip:'语义翻牌',bilingual:'双语对照',vertical:'垂直阅读',notebook:'笔记'} as const;
 export type ReaderToolbarProps = {
   quickControls?: QuickReadingControls;
   title: string;
@@ -44,7 +45,7 @@ export type ReaderToolbarProps = {
 const iconControl = 'inline-flex size-11 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40';
 const menuAction = 'flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium hover:bg-muted disabled:opacity-40 [&>svg]:size-[18px]';
 const surface = 'border border-border bg-card text-foreground shadow-[0_6px_24px_-12px_rgba(0,0,0,.29)]';
-type Panel = 'appearance' | 'actions';
+type Panel = 'appearance' | 'actions' | 'bilingual';
 
 export default function ReaderToolbar({
   title, navigationKind='page', onUtility, positionLabel, quickControls,
@@ -53,11 +54,12 @@ export default function ReaderToolbar({
 }: ReaderToolbarProps) {
   const [open, setOpen] = useState(false);
   const [panel, setPanel] = useState<Panel|null>(null);
-  const [restoreFocus, setRestoreFocus] = useState(false);
+  const restoreFocus = useRef(false);
   const id = useId();
   const root = useRef<HTMLElement>(null);
   const restore = useRef<HTMLButtonElement>(null);
   const appearanceButton = useRef<HTMLButtonElement>(null), menuButton = useRef<HTMLButtonElement>(null);
+  const bilingualButton=useRef<HTMLButtonElement>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout>|null>(null);
   const pinned = useRef(false);
   const cancelClose = useCallback(() => {
@@ -72,14 +74,14 @@ export default function ReaderToolbar({
   const hide = useCallback((focus=false) => {
     cancelClose();
     pinned.current = false;
-    setPanel(null); setOpen(false); setRestoreFocus(focus);
+    restoreFocus.current=focus; setPanel(null); setOpen(false);
   }, [cancelClose]);
 
   useEffect(() => {
-    if (!open && restoreFocus) {
-      restore.current?.focus({preventScroll:true}); setRestoreFocus(false);
+    if (!open && restoreFocus.current) {
+      restoreFocus.current=false; restore.current?.focus({preventScroll:true});
     }
-  }, [open, restoreFocus]);
+  }, [open]);
   useEffect(() => {
     const owner = root.current?.ownerDocument.defaultView;
     if (!owner) return;
@@ -109,6 +111,7 @@ export default function ReaderToolbar({
   const closePanel = () => {
     if (panel === 'appearance') appearanceButton.current?.focus({preventScroll:true});
     if (panel === 'actions') menuButton.current?.focus({preventScroll:true});
+    if (panel === 'bilingual') bilingualButton.current?.focus({preventScroll:true});
     setPanel(null);
   };
   const perform = (fn:() => void) => { hide(); fn(); };
@@ -153,18 +156,28 @@ export default function ReaderToolbar({
             className="flex w-full min-w-0 basis-full items-stretch gap-1 border-t border-border pt-0.5 sm:ml-0.5 sm:w-auto sm:basis-auto sm:border-t-0 sm:border-l sm:pt-0 sm:pl-2">
             {(Object.keys(quickLabels) as Array<keyof QuickReadingControls>).map(key=>{
               const control=quickControls[key]; if(!control)return null;
-              return <button key={key} type="button" aria-pressed={control.active}
-                aria-expanded={key==='notebook'?control.active:undefined} aria-controls={key==='notebook'?'reader-notebook':undefined}
-                title={key==='meaning'?'按意群标记正文；首次分析使用已配置模型的额度。':undefined}
+              return <button key={key} ref={key==='bilingual'?bilingualButton:undefined} type="button" aria-pressed={control.active}
+                aria-expanded={key==='notebook'?control.active:key==='bilingual'&&quickControls.bilingual?.needsConsent?panel==='bilingual':undefined} aria-controls={key==='notebook'?'reader-notebook':key==='bilingual'&&panel==='bilingual'?id+'-bilingual':undefined}
+                title={key==='meaning'?'按意群标记正文；首次分析使用已配置模型的额度。':key==='bilingual'?'在原文下显示中文译文':undefined}
                 className="relative inline-flex min-h-11 min-w-11 flex-1 items-center justify-center rounded-xl px-1.5 text-center text-[13px] leading-tight text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary aria-pressed:bg-muted aria-pressed:font-semibold aria-pressed:text-foreground sm:flex-none sm:px-2"
-                onClick={()=>{show(true);setPanel(null);control.toggle();}}>
+                onClick={()=>{if(key==='bilingual'&&quickControls.bilingual?.needsConsent){togglePanel('bilingual');return;}show(true);setPanel(null);control.toggle();}}>
                 {quickLabels[key]}
                 {control.active&&<span aria-hidden="true" className="absolute bottom-1 left-1/2 h-0.5 w-3 -translate-x-1/2 rounded-full bg-primary"/>}
               </button>;
             })}
           </div>}
         </div>
-        {open && panel && <section id={id+'-'+panel} aria-label={panel==='appearance'?'字体与版式':'阅读操作'}
+        {open&&!panel&&quickControls?.bilingual?.active&&['error','loading'].includes(quickControls.bilingual.status)&&<div role="status" className={surface+' pointer-events-auto ml-auto mt-1 flex items-center gap-2 rounded-xl px-3 py-1 text-xs'}>
+          {quickControls.bilingual.status==='loading'?'正在翻译当前页…':'本页翻译未完成，原文仍可阅读。'}
+          {quickControls.bilingual.status==='error'&&<button type="button" className="min-h-11 text-primary" onClick={quickControls.bilingual.retry}>重试翻译</button>}
+        </div>}
+        {open && panel==='bilingual' && quickControls?.bilingual && <section id={id+'-bilingual'} aria-label="开启本书双语对照" className={surface+' pointer-events-auto ml-auto mt-2 w-[min(100%,22rem)] rounded-2xl p-4'}>
+          <h2 className="text-base font-semibold">原文下方显示中文译文</h2>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">进入视野的英文或西语段落会完整发送给你配置的 AI，使用你的模型额度。超长段落会跳过。此选择只对这本书生效。</p>
+          <div className="mt-3 flex justify-end gap-2"><button type="button" className="min-h-11 rounded-xl px-3 text-sm" onClick={closePanel}>暂不开启</button>
+          <button type="button" className="min-h-11 rounded-xl bg-primary px-3 text-sm font-medium text-primary-foreground" onClick={()=>{quickControls.bilingual!.toggle();closePanel();}}>开启本书对照</button></div>
+        </section>}
+        {open && panel && panel!=='bilingual' && <section id={id+'-'+panel} aria-label={panel==='appearance'?'字体与版式':'阅读操作'}
           className={surface+' pointer-events-auto ml-auto mt-2 min-h-0 max-h-[calc(100dvh-7rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain rounded-[1.25rem] p-3 sm:p-4 '+(panel==='appearance'?'w-[min(100%,25rem)]':'w-[min(100%,16rem)]')}>
           <div className="mb-1 flex items-center justify-between gap-2">
             <h2 className="pl-2 text-sm font-semibold">{panel==='appearance'?'字体与版式':'阅读操作'}</h2>

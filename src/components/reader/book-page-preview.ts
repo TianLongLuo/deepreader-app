@@ -24,7 +24,7 @@ export function projectAdjacentPage(surface:HTMLElement,dir:-1|1,limits:{maxRuns
     // CSS Highlight ranges or painted replacements do not belong to ordinary text:
     // keep the neutral paper back rather than present an incorrect approximation.
     const registry=(win as Window & {CSS?:{highlights?:{size:number}}}).CSS?.highlights;
-    if(registry?.size)return null;
+    if(registry?.size||book.body.querySelector('[data-reader-bilingual-active="on"]'))return null;
     const target={left:desired.left-f.left,right:desired.right-f.left,top:box.top-f.top,bottom:box.bottom-f.top};
     const preview=outer.createElement('div');preview.dataset.bookPagePreview='';preview.setAttribute('aria-hidden','true');preview.inert=true;
     Object.assign(preview.style,{position:'absolute',inset:0,overflow:'hidden',pointerEvents:'none',contain:'strict',userSelect:'none'});

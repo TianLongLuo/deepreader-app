@@ -65,6 +65,8 @@ import {BookAppearanceControls} from './book-appearance-controls';
 import {installBookSurfaceInput,markBookWhitespace,paragraphHandleHit,paperBlankTurn} from './book-surface-input';
 import {bookReaderGutter,bookFontFamily,bookSingleMeasure,bookTypographyCss} from './epub-reader-presentation';
 import MeaningGroupControl from './meaning-group-control';
+import {useBilingualPreference} from './bilingual-preference';
+import {useBilingualReading} from '@/hooks/use-bilingual-reading';
 import {useMeaningGroupReading} from '@/hooks/use-meaning-group-reading';
 import { formatPdfPageLocation, parsePdfPageLocation, pdfPageProgress, pdfParagraphDistance } from './pdf-location';
 import { createProgressSync, type ReadingProgressSnapshot } from './progress-sync';
@@ -1133,6 +1135,18 @@ export default function ReaderLayout({
   const subscribeGeometry=useCallback((refresh:()=>void)=>{geometryListeners.current.add(refresh);return()=>{geometryListeners.current.delete(refresh);};},[]);
   const meaningGeometry=useCallback(()=>{if(document.fileType==='EPUB')return sessionRef.current?.port.geometry()??null;const body=containerRef.current?.querySelector('[data-reading-body]')?.getBoundingClientRect(),scroll=containerRef.current?.querySelector('[data-pdf-text-scroll]')?.getBoundingClientRect();if(!body)return null;return readingWindowGeometry({flow:'vertical',readingRect:body,browserRect:{left:0,top:0,right:window.innerWidth,bottom:window.innerHeight},scrollRect:scroll});},[document.fileType]);
   const meaningGroups=useMeaningGroupReading({root:containerRef,documentId:document.id,userId:currentUser.id,language:sourceLanguage,enabled:meaningGroupReading&&(document.fileType==='EPUB'||pdfViewMode==='text'),ready:readingReady,flow:document.fileType==='PDF'?'vertical':fixedLayout?'paginated':flow,aiEpoch,budget:aiBudget,geometry:meaningGeometry,subscribeGeometry,theme,lowSaturation:meaningGroupLowSaturation,locationFor:meaningLocationFor});
+  const bilingualPreference=useBilingualPreference(currentUser.id,document.id);
+  const supportsBilingual=document.fileType==='EPUB'?!fixedLayout:document.fileType==='PDF'&&pdfViewMode==='text';
+  const bilingualEnabled=supportsBilingual&&bilingualPreference.choice==='on';
+  const bilingual=useBilingualReading({root:containerRef,documentId:document.id,userId:currentUser.id,
+    language:sourceLanguage,enabled:bilingualEnabled,ready:readingReady,revision:location,subscribeGeometry,aiEpoch});
+  // When removing extra lines, keep the same *source*, not the same scroll pixel.
+  const afterBilingualOff=useRef<(()=>void)|null>(null);
+  useEffect(()=>{
+    if(bilingualEnabled||!afterBilingualOff.current)return;
+    const settle=afterBilingualOff.current;afterBilingualOff.current=null;
+    const frame=requestAnimationFrame(settle);return()=>cancelAnimationFrame(frame);
+  },[bilingualEnabled]);
   const effectiveFlip=readingPreferences.preferences.semanticFlip&&((document.fileType==='EPUB'&&!fixedLayout)||(document.fileType==='PDF'&&pdfViewMode==='text'));
   useEffect(()=>{if(!toolsOpen||showDetailed||effectiveFlip)stopLookup();},[toolsOpen,showDetailed,effectiveFlip,stopLookup]);
   const paragraphAnalysisActive=readingPreferences.preferences.paragraphAnalysis&&!effectiveFlip&&(document.fileType==='EPUB'||pdfViewMode==='text');
@@ -2082,6 +2096,16 @@ export default function ReaderLayout({
       onContents:contents=>{
         const owned:Array<()=>void>=[],own=(off:()=>void)=>owned.push(off);notifyGeometry();epubContentsRef.current=[...epubContentsRef.current.filter(c=>c.document!==contents.document),contents];
         if(!fixedLayout){
+          // Generated translation lines change column tails without resizing the viewport.
+          const bilingualReflow=()=>{
+            if(sessionRef.current!==session)return;
+            const view=port.views().find(v=>v.document===contents.document);
+            if(!view)return;
+            view.contents.resizeCheck();
+            view.expand();
+          };
+          contents.document.addEventListener('reader-bilingual-reflow',bilingualReflow);
+          own(()=>contents.document.removeEventListener('reader-bilingual-reflow',bilingualReflow));
           applyEpubPaper(contents,useReaderStore.getState().theme);
           contents.addStylesheetCss(bookTypographyCss(typographyRef.current),'reader-typography');
           contents.addStylesheetCss(chapterCompanionCss(contents.document),'reader-companion-spread');
@@ -2444,6 +2468,22 @@ export default function ReaderLayout({
   const format=document.fileType==='EPUB'?(fixedLayout?'epub-fixed':'epub-reflowable'):pdfViewMode==='text'?'pdf-text':'pdf-original';
   const supportsGroups=document.fileType==='EPUB'||format==='pdf-text';
   const supportsFlip=format==='epub-reflowable'||format==='pdf-text';
+  const toggleBilingual=()=>{
+    if(bilingualEnabled){
+      const session=sessionRef.current,anchor=restore.lastConfirmed();
+      if(document.fileType==='EPUB'&&session&&anchor?.location&&session.phase()==='ready'){
+        afterBilingualOff.current=()=>{if(sessionRef.current===session)void runRestoreRef.current(anchor,'typography');};
+      }else if(document.fileType==='PDF'){
+        const scroll=pdfTextScrollRef.current;
+        const target=getVisiblePdfBookmarkTarget();
+        const block=scroll&&target&&Array.from(scroll.querySelectorAll<HTMLElement>('[data-pdf-selection-key]')).find(p=>p.dataset.pdfSelectionKey===target.location);
+        if(block&&scroll){const top=block.getBoundingClientRect().top;
+          afterBilingualOff.current=()=>{if(scroll.isConnected&&block.isConnected)scroll.scrollTop+=block.getBoundingClientRect().top-top;};
+        }
+      }
+    }
+    bilingualPreference.choose(!bilingualEnabled);
+  };
   const setBookFlow=(next:ReadingFlow)=>{readingPreferences.setFlow(next);changeFlow(next);};
   const toggleNotebook=()=>{
     if(!notebookOpen){setUtilityOpen(false);setDrawerOpen(false);}
@@ -2467,6 +2507,8 @@ export default function ReaderLayout({
           <ReaderToolbar onUtility={tab=>{setNotebookOpen(false);setUtilityTab(tab);setUtilityOpen(true);}}
             quickControls={{
               meaning:supportsGroups?{active:meaningGroupReading,toggle:()=>setMeaningGroupReading(!meaningGroupReading)}:undefined,
+              bilingual:supportsBilingual?{active:bilingualEnabled,needsConsent:bilingualPreference.choice==='unset',status:bilingual.status,
+                toggle:toggleBilingual,retry:bilingual.retry}:undefined,
               flip:supportsFlip?{active:effectiveFlip,toggle:()=>readingPreferences.setSemanticFlip(!effectiveFlip)}:undefined,
               vertical:format==='epub-reflowable'?{active:flow==='vertical',toggle:()=>setBookFlow(flow==='vertical'?'paginated':'vertical')}:undefined,
               notebook:{active:notebookOpen,toggle:toggleNotebook},

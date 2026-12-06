@@ -29,3 +29,7 @@ it('uses neutral paper for unsupported assets instead of obscuring or fabricatin
  const {surface,book}=fixture();const image=book.createElement('img');book.body.append(image);
  vi.spyOn(image,'getBoundingClientRect').mockReturnValue(box(385,100,55,68));expect(projectAdjacentPage(surface,1,{budgetMs:1000})).toBe(null);
 });
+it('leaves the curl back neutral instead of painting only half of a bilingual page',()=>{
+ const {surface,book}=fixture();book.querySelectorAll('p')[1].setAttribute('data-reader-bilingual-active','on');
+ expect(projectAdjacentPage(surface,1,{budgetMs:1000})).toBeNull();
+});
