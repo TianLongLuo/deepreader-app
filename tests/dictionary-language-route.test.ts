@@ -43,3 +43,43 @@ it('preserves exact entries and abstains on competing Spanish headwords or lexic
  }
  for(const word of ['sé','era','palabrainexistentezzz'])expect((await reader(word,'es','zh')).status,word).toBe(404);
 });
+it('leads with the meaning of cualquier rather than a grammatical cross-reference',async()=>{
+ const res=await reader('cualquier','es','zh');
+ expect(res.status).toBe(200);const data=await res.json();
+ expect(data.meanings[0].definitions[0].definition).toContain('任何一个');
+ expect(data.meanings[0].definitions[0].definition).not.toContain('短尾');
+ expect(data).toMatchObject({word:'cualquier',definitionLemma:'cualquiera',definitionLanguage:'zh',
+  phonetic:'/kwalˈkjeɾ/',formNote:'cualquiera 的短尾形式',
+  sourceUrl:'https://zh.wiktionary.org/wiki/cualquiera#西班牙語',formNoteSource:{sourceUrl:'https://zh.wiktionary.org/wiki/cualquier#西班牙語'}});
+});
+it.each([['es','hablamos','hablar','說話','/aˈblamos/'],['en','went','go','去','/wɛnt/']] as const)(
+ 'gives real meanings for existing relation-only %s entry %s',async(lang,word,base,meaning,ipa)=>{
+  const res=await reader(word,lang,'zh');const entry=await res.json();
+  expect(entry.meanings[0].definitions[0].definition).toContain(meaning);
+  expect(entry).toMatchObject({word,definitionLemma:base,phonetic:ipa});expect(entry.formNote).toContain(base);
+ });
+it('keeps surface translations instead of expanding unrelated senses of an apocopated word',async()=>{
+ const data=await (await reader('cualquier','es','en')).json();
+ expect(data.meanings[0].definitions[0].definition).toBe('any; whatever; whichever');
+ expect(data).not.toHaveProperty('definitionLemma');expect(data.formNote).toContain('apocopic form of cualquiera');
+ expect(JSON.stringify(data.meanings)).not.toMatch(/nobody|prostitute/);
+});
+it('does not overwrite independent meanings, ambiguous forms, or the raw dictionary for machine clients',async()=>{
+ const {lookupDictionary}=await import('@/server/reading-assistant/dictionary');
+ const exact=await lookupDictionary('cualquier',undefined,'es','zh');
+ expect(exact.meanings[0].definitions[0].definition).toMatch(/短尾/);
+ for(const [lang,word,sense] of [['en','spoke','轮辐'],['en','bonuses','奖金'],['es','fui','ir'],['es','habla','说话能力']] as const){
+  const data=await (await reader(word,lang,'zh')).json();
+  expect(data).not.toHaveProperty('definitionLemma');expect(JSON.stringify(data.meanings)).toContain(sense);
+ }
+});
+it('does not inherit unrelated senses of a lemma for common prenominal Spanish forms or merged headwords',async()=>{
+ for(const [word,sense] of [['buen','好的'],['gran','出色的'],['algún','某个']]){
+  const data=await (await reader(word,'es','zh')).json();
+  expect(data.meanings[0].definitions[0].definition).toContain(sense);
+  expect(JSON.stringify(data.meanings)).not.toMatch(/姓氏|显贵|某人/);
+  expect(data).toHaveProperty('source','DeepReader 西语学习释义');
+ }
+ const data=await (await reader('dresses','en','en')).json();
+ expect(JSON.stringify(data.meanings)).not.toMatch(/eosinophilia|drug (?:rash|reaction)/i);
+});

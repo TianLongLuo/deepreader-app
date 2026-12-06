@@ -1,0 +1,17 @@
+DeepReader 西语学习释义
+
+这些简短中文释义由 DeepReader 编写，仅用于以下名词前的形式，
+不是原形词条的完整翻译。每个词的词形依据仍可在弹窗中查看。
+
+buen (bueno)　好的；出色的
+gran (grande)　很大的；重要的；出色的
+algún (alguno)　某个；某种
+ningún (ninguno)　没有任何一个；一个也没有
+primer (primero)　第一；最先的
+
+用法核对：Diccionario de la lengua española (RAE/ASALE)
+https://dle.rae.es/bueno
+https://dle.rae.es/grande
+https://dle.rae.es/alguno
+https://dle.rae.es/ninguno
+https://dle.rae.es/primero

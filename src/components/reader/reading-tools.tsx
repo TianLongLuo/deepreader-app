@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
+import DictionaryFormNote from "./dictionary-form-note";
 import { speakInBrowser } from "./language-tools";
 import {requestReadingAnswer} from '@/lib/reading-stream-session';
 import type {ReadingRequest} from '@/server/reading-assistant/service';
@@ -505,7 +506,6 @@ export default function ReadingTools({
                         {dictionary.phonetic}
                       </span>
                     </h3>
-                    {dictionary.definitionLemma && <p className="text-sm text-muted-foreground">原形：<span lang={sourceLanguage}>{dictionary.definitionLemma}</span></p>}
                     <p className="text-xs text-primary">词典 · {sourceLanguage === "es" ? "西班牙语词条" : "英语词条"}{dictionary.definitionLanguage === "zh" ? " · 中文释义" : " · 英文释义"}</p>
                     {dictionary.audioUrl && <audio controls src={dictionary.audioUrl} className="max-w-full"/>}
                     {dictionary.meanings.map((m, i) => (
@@ -525,6 +525,7 @@ export default function ReadingTools({
                         ))}
                       </section>
                     ))}
+                    <DictionaryFormNote entry={dictionary} language={sourceLanguage} />
                     {dictionary.attribution && <p className="text-xs text-muted-foreground">{dictionary.attribution}</p>}
                     {dictionary.licenseUrl && <a href={dictionary.licenseUrl} target="_blank" rel="noreferrer" className="block text-xs underline">CC BY-SA 许可</a>}
                     {dictionary.sourceUrl && (
@@ -569,6 +570,8 @@ export default function ReadingTools({
                         phonetic: dictionary?.phonetic,
                         meanings: dictionary?.meanings || [],
                         definitionLemma: dictionary?.definitionLemma,
+                        formNote: dictionary?.formNote,
+                        formNoteSource: dictionary?.formNoteSource,
                         aiExplanation:
                           wordAnswer?.word.toLowerCase() ===
                           word.trim().toLowerCase()

@@ -5,8 +5,10 @@ import path from 'node:path';
 import {z} from 'zod';
 import {sharedRequest} from './cancellation';
 import {lookupDerivationalParts} from './derivational-data';
+import {readerSpanishApocopeGloss} from './apocope-gloss';
+import {projectLemmaSenses,projectSurfaceParts} from './project-lemma-senses';
 import {verifiedInflection} from './verified-inflection';
-import {verifiedChineseGlossLemma,verifiedDictionaryLemma} from './dictionary-lemma';
+import {separateChineseApocopeGloss,separateEnglishApocopeGloss,verifiedChineseGlossLemma,verifiedDictionaryLemma} from './dictionary-lemma';
 import {resolveWordParts} from '@/lib/word-parts/resolve';
 import {readWordPartsEvidence} from './word-parts-index';
 import {englishWordFormation} from '@/lib/english-word-formation';
@@ -71,41 +73,81 @@ async function lookup(rawWord:string,signal:AbortSignal|undefined,language:Langu
  if(language!=='en'&&language!=='es')throw new DictionaryError('不支持的词库语言',400);
  if(definitionLanguage!=='en'&&definitionLanguage!=='zh')throw new DictionaryError('不支持的释义语言',400);
  const chinese=definitionLanguage==='zh',ecdict=chinese&&language==='en';
- let record=await readRecord(word,signal,language,definitionLanguage);
- let definitionLemma:string|undefined, surfaceEvidence:typeof record;
+ const exact=await readRecord(word,signal,language,definitionLanguage);
+ let record=exact, definitionLemma:string|undefined, otherSurface:typeof exact;
+ let formNote:string|undefined, formNoteSource:DictionarySource|undefined;
+ let displayedGlosses:string[]|undefined, projectedParts:readonly string[]|undefined, editorial=false;
  const otherLanguage:DefinitionLanguage=chinese?'en':'zh';
- if(!record && allowLemma){
-  // The other local dictionary can supply a form-of link, never the translation.
-  // One evidence read and at most one lemma read; no suffix guessing or recursion.
-  surfaceEvidence=await readRecord(word,signal,language,otherLanguage);
-  if(surfaceEvidence){
-   const candidate=(chinese?verifiedDictionaryLemma:verifiedChineseGlossLemma)(word,language,surfaceEvidence[3]);
+ const inSelected=chinese?verifiedChineseGlossLemma:verifiedDictionaryLemma;
+ if(!exact && allowLemma){
+  // The other language supplies a form-of link, never a translated definition.
+  otherSurface=await readRecord(word,signal,language,otherLanguage);
+  if(otherSurface){
+   const candidate=(chinese?verifiedDictionaryLemma:verifiedChineseGlossLemma)(word,language,otherSurface[3]);
    if(candidate){
-    record=await readRecord(candidate,signal,language,definitionLanguage);
-    if(record)definitionLemma=candidate;
+    const base=await readRecord(candidate,signal,language,definitionLanguage);
+    if(base){
+     const surfaceParts=projectSurfaceParts(otherSurface[2],otherSurface[3]);
+     const lexical=base[3].filter(g=>!inSelected(candidate,language,[g]));
+     const senses=projectLemmaSenses(candidate,language,definitionLanguage,base,surfaceParts,lexical);
+     if(senses.length){record=base;definitionLemma=candidate;displayedGlosses=senses;projectedParts=surfaceParts;}
+    }
    }
+  }
+ }else if(exact && allowLemma){
+  const glosses=exact[3], candidate=inSelected(word,language,glosses);
+  if(candidate){
+   // An existing entry may contain only grammar. Enrich, but keep that usable
+   // original entry if the optional shard is missing, unreadable, or circular.
+   const curated=chinese&&language==='es'?readerSpanishApocopeGloss(word,candidate):undefined;
+   const base=curated?undefined:await readRecord(candidate,signal,language,definitionLanguage).catch(()=>{signal?.throwIfAborted();return undefined;});
+   const surfaceParts=projectSurfaceParts(exact[2],glosses);
+   const lexical=base?.[3].filter(gloss=>!inSelected(candidate,language,[gloss]));
+   const senses=curated?[curated]:base&&lexical?projectLemmaSenses(candidate,language,definitionLanguage,base,surfaceParts,lexical):[];
+   if(senses.length){
+    record=base??exact; definitionLemma=candidate; displayedGlosses=senses;
+    projectedParts=surfaceParts; editorial=Boolean(curated);
+    formNote=glosses.map(g=>g.replace(/^(?:n|v|vt|vi|adj|adv|pron|det)\.\s*/,'').replace(/([\p{Script=Latin}\p{M}])\s*的/u,'$1 的')).join('；');
+    formNoteSource=citationFor(exact[0],language,definitionLanguage);
+   }
+  }else{
+   // Extract a translation explicitly printed WITH the surface form. It is
+   // more specific than its lemma (e.g. cualquier means "any", not "a nobody").
+   const separate=chinese?separateChineseApocopeGloss:separateEnglishApocopeGloss;
+   const notes:string[]=[],lexical:string[]=[],relations:string[]=[];
+   for(const gloss of glosses){
+    const split=separate(word,language,gloss);
+    if(split){lexical.push(split.definition);notes.push(split.formNote);}
+    else if(inSelected(word,language,[gloss]))relations.push(gloss);
+    else lexical.push(gloss);
+   }
+   // Independent meanings take precedence without losing the other senses.
+   displayedGlosses=[...lexical,...relations];
+   if(notes.length)formNote=[...new Set(notes)].join('；');
   }
  }
  if(!record)throw new DictionaryError(allowLemma?'所选词库未找到这个词或其可确认原形的释义。':'本站词库暂未收录该词。',404);
- const [original,sourcePhonetic,parts,definitions]=record;
- let englishGlosses=language==='en'&&!chinese&&!definitionLemma?definitions:undefined;
- let phonetic=definitionLemma?'':sourcePhonetic,phoneticSource:DictionarySource|undefined;
- // ECDICT sometimes uses older notation, while some zh-Wiktionary records
- // omit pronunciation. Enrich only from the same headword and language.
- if(definitionLemma || (chinese&&(ecdict||!phonetic.trim()))){
+ const [original,,baseParts,definitions]=record;
+ const parts=projectedParts??baseParts;
+ let englishGlosses=language==='en'&&!chinese?exact?.[3]:undefined;
+ let phonetic=exact?.[1]??'',phoneticSource:DictionarySource|undefined;
+ if(exact && phonetic && definitionLemma)phoneticSource=citationFor(exact[0],language,definitionLanguage);
+ if(!exact || (chinese&&(ecdict||!phonetic.trim()))){
   try{
-   const pronunciation=surfaceEvidence??await readRecord(word,signal,language,'en');
-   const pronunciationLanguage=surfaceEvidence?otherLanguage:'en';
+   const pronunciation=otherSurface??await readRecord(word,signal,language,'en');
+   const pronunciationLanguage=otherSurface?otherLanguage:'en';
    if(language==='en'&&pronunciationLanguage==='en')englishGlosses=pronunciation?.[3];
    const ipa=pronunciation?.[1].trim();
    if(pronunciation&&ipa&&/\/[^/\r\n]+\/|\[[^\]\r\n]+\]/.test(ipa)){
     phonetic=ipa;
     phoneticSource=citationFor(pronunciation[0],language,pronunciationLanguage);
    }
-  }catch{signal?.throwIfAborted();} // Optional enrichment must not hide the definitions.
+  }catch{signal?.throwIfAborted();}
  }
  signal?.throwIfAborted();
- const citation=citationFor(original,language,definitionLanguage);
+ const citation=editorial
+  ? {source:'DeepReader 西语学习释义',sourceUrl:'/dictionaries/reader-apocope-notice.txt',attribution:'DeepReader 编写 · 限于单数名词前的用法'}
+  : citationFor(original,language,definitionLanguage);
  // Enrichment is optional and shares the pronunciation read; no additional IO.
  let formation:Dictionary['formation'];
  if(language==='en' && !englishWordFormation(word,'en','en')){
@@ -120,5 +162,12 @@ async function lookup(rawWord:string,signal:AbortSignal|undefined,language:Langu
   signal?.throwIfAborted();
   wordParts=resolveWordParts(word,language,evidence)??undefined;
  }
- return {word,...(definitionLemma?{definitionLemma}:{}),...(formation?{formation}:{}),...(wordParts?{wordParts}:{}),phonetic,...(phoneticSource?{phoneticSource}:{}),meanings:[{partOfSpeech:parts.map(p=>pos[p]||p).join(' / '),definitions:definitions.map(definition=>({definition}))}],provider:ecdict?'local-ecdict':'local-wiktionary',sourceLanguage:language,definitionLanguage,...citation,datasetVersion:(chinese?chineseSources:sources).version};
+ const glosses=(displayedGlosses??definitions).map(g=>{
+  // Only suppress a redundant POS tag when the dictionary already labels
+  // the whole group with that exact POS. Preserve embedded multi-POS entries.
+  if(!allowLemma || !chinese || parts.length!==1)return g;
+  const prefix=/^(adj|adv|pron|det|prep|conj|num)\.\s+/.exec(g);
+  return prefix?.[1]===parts[0]?g.slice(prefix[0].length):g;
+ });
+ return {word,...(formNote?{formNote}:{}),...(formNoteSource?{formNoteSource}:{}),...(definitionLemma?{definitionLemma}:{}),...(formation?{formation}:{}),...(wordParts?{wordParts}:{}),phonetic,...(phoneticSource?{phoneticSource}:{}),meanings:[{partOfSpeech:parts.map(p=>pos[p]||p).join(' / '),definitions:glosses.map(definition=>({definition}))}],provider:editorial?'local-reader-gloss':ecdict?'local-ecdict':'local-wiktionary',sourceLanguage:language,definitionLanguage,...citation,datasetVersion:(chinese?chineseSources:sources).version};
 }

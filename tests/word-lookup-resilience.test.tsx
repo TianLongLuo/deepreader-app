@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {afterEach,expect,it,vi} from 'vitest';
 import {act,cleanup,fireEvent,render,screen,within} from '@testing-library/react';
+import ReadingTools from '@/components/reader/reading-tools';
 import WordLookupContent from '@/components/reader/word-lookup-content';
 import {useReaderStore} from '@/hooks/use-reader-store';
 import {lookupDictionary} from '@/server/reading-assistant/dictionary';
@@ -302,7 +303,8 @@ it('labels the lemma only for definitions; speech, context and saving stay with 
  const page=render(show('tenemos'));
  await screen.findByText('有；拥有');await screen.findByText('在这里是“我们有”的意思。');
  const dictionary=screen.getByRole('region',{name:'词典释义'});
- expect(dictionary.firstElementChild?.textContent).toBe('原形：tener');
+ expect(dictionary.firstElementChild?.textContent).toBe('有；拥有');
+ expect(dictionary.lastElementChild?.textContent).toBe('原形：tener');
  expect(within(dictionary).getByText('tener').lang).toBe('es');
  expect(screen.getByRole('heading',{name:'tenemos'})).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'朗读单词'}));
@@ -314,6 +316,43 @@ it('labels the lemma only for definitions; speech, context and saving stay with 
  page.rerender(show('tener'));
  await screen.findByText('有；拥有');
  expect(dictionary.textContent).not.toContain('原形：');
+});
+
+it('shows what cualquier means before its form note, even when the contextual AI is offline',async()=>{
+ useReaderStore.setState({sourceLanguage:'es',bilingualMode:true});
+ const save=vi.fn().mockResolvedValue(undefined);
+ const entry={word:'cualquier',definitionLemma:'cualquiera',sourceLanguage:'es',definitionLanguage:'zh',formNote:'cualquiera 的短尾形式',
+  meanings:[{partOfSpeech:'pronoun',definitions:[{definition:'任何一个'}]}]};
+ vi.stubGlobal('fetch',async(url:string)=>url.startsWith('/api/dictionary?')?Response.json(entry):failed(503));
+ render(view('cualquier','Puedes venir a cualquier hora.',save));
+ await screen.findByText('任何一个');await screen.findByRole('alert');
+ const block=screen.getByRole('region',{name:'词典释义'});
+ expect(block.firstElementChild?.textContent).toBe('任何一个');
+ expect(block.lastElementChild?.textContent).toBe('词形：cualquiera 的短尾形式');
+ expect(within(block).getByText('cualquiera').lang).toBe('es');
+ const disclosure=block.closest('details')!;
+ expect(disclosure.textContent?.match(/pronoun/g)).toHaveLength(1);
+ fireEvent.click(screen.getByRole('button',{name:'收藏单词'}));await screen.findByText('已加入生词');
+ expect(JSON.parse(save.mock.calls[0][2])).toMatchObject(entry);
+});
+
+it('keeps the source of a form note distinct from the meaning in the reading tools',async()=>{
+ useReaderStore.setState({sourceLanguage:'es',bilingualMode:true});
+ const noteUrl='https://zh.wiktionary.org/wiki/cualquier#西班牙語';
+ vi.stubGlobal('fetch',async(url:string)=>url.startsWith('/api/dictionary?')?Response.json({
+  word:'cualquier',definitionLemma:'cualquiera',formNote:'cualquiera 的短尾形式',sourceLanguage:'es',definitionLanguage:'zh',
+  sourceUrl:'https://zh.wiktionary.org/wiki/cualquiera#西班牙語',formNoteSource:{sourceUrl:noteUrl,source:'词典'},
+  meanings:[{partOfSpeech:'pronoun',definitions:[{definition:'任何一个'}]}]
+ }):failed(503));
+ const noop=()=>{};
+ render(<ReadingTools documentId="test" initialTab="dictionary" selection={{text:'cualquier',location:'p1'}} open embedded entries={[]}
+  onSave={async()=>{}} onDelete={async()=>{}} onRestoreSelection={noop} onJump={noop} onOpen={noop} onClose={noop} onQuote={noop}/>);
+ fireEvent.click(screen.getByRole('button',{name:/^查词$/}));
+ const summary=await screen.findByText('原始词典参考（中文）');
+ fireEvent.click(summary);
+ const meaning=screen.getByText('任何一个'),ref=screen.getByRole('link',{name:'词形来源'});
+ expect(ref.getAttribute('href')).toBe(noteUrl);
+ expect(meaning.compareDocumentPosition(ref)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it('explains a definitive dictionary miss after checking the lemma; retry is for transient failures',async()=>{

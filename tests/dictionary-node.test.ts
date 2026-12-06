@@ -26,7 +26,10 @@ it('enables lemma fallback only in the reader, using local evidence and the requ
  const entry=await lookupReaderDictionary('Tenemos',undefined,'es','zh');
  expect(entry.meanings).toEqual((await lookupDictionary('tener',undefined,'es','zh')).meanings);
  await expect(lookupDictionary('tenemos',undefined,'es','zh')).rejects.toMatchObject({status:404});
- expect((await lookupReaderDictionary('tenemos',undefined,'es','en')).meanings).toEqual((await lookupDictionary('tenemos',undefined,'es','en')).meanings);
+ const english=await lookupReaderDictionary('tenemos',undefined,'es','en');
+ expect(english.meanings[0].definitions[0].definition).toContain('to have');
+ expect(english.formNote).toBe('first-person plural present indicative of tener');
+ expect((await lookupDictionary('tenemos',undefined,'es','en')).meanings[0].definitions[0].definition).toBe(english.formNote);
  const c=new AbortController();c.abort();await expect(lookupReaderDictionary('tenemos',c.signal,'es','zh')).rejects.toMatchObject({name:'AbortError'});
  expect(network).not.toHaveBeenCalled();
 });

@@ -31,7 +31,7 @@ export function verifiedDictionaryLemma(surface:string, language:Language, defin
   const at=relation.indexOf(' of ');
   if(at<0) return;
   const form=relation.slice(0,at), target=relation.slice(at+4);
-  if(language==='en'?!enForm.test(form):!(esVerbForm.test(form)||esNominalForm.test(form)))return;
+  if(language==='en'?!enForm.test(form):!(esVerbForm.test(form)||esNominalForm.test(form)||form==='apocopic form'))return;
   const match=/^([\p{Script=Latin}\p{M}'-]+)(.*)$/u.exec(target);
   if(!match) return;
   const [,word,tail]=match;
@@ -46,6 +46,9 @@ export function verifiedDictionaryLemma(surface:string, language:Language, defin
 const han:Record<string,string>={稱:'称',單:'单',數:'数',複:'复',陽:'阳',陰:'阴',時:'时',現:'现',過:'过',來:'来',將:'将',陳:'陈',虛:'虚',擬:'拟',條:'条',詞:'词',簡:'简',動:'动',與:'与',級:'级',較:'较',變:'变',態:'态'};
 const zhEsPerson = /^第[一二三]人称(?:\/第[一二三]人称)?(?:单数|复数)(?:voseo)?(?:(?:现在时(?:\/简单过去时)?|简单过去时|过去未完成时|将来时)(?:直陈式|虚拟式)|条件式|命令式)$/;
 const zhEsForm = /^(?:(?:阴性|阳性)(?:单数|复数)|复数|过去(?:时)?分词|动名词)$/;
+// These labels are grammar only. After a colon accept only the attested
+// prenominal usage note: other trailing text can contain the actual meaning.
+const zhEsApocope = /^(?:短尾形式|省尾形|词尾省略形式)(?:[：:]用在阳性单数名词前的简写形式)?$/;
 const zhEnForm = /^(?:复数(?:形式)?|过去式(?:和过去分词)?|过去分词|现在分词|第三人称单数(?:现在式|形式)?|比较级|最高级)$/;
 
 // ECDICT contains some misspelled degree-form headwords (e.g. "hareiest",
@@ -66,11 +69,38 @@ function plausibleDegree(clicked:string,base:string,superlative:boolean){
 
 export function verifiedChineseGlossLemma(surface:string, language:Language, definitions:readonly string[]):string|undefined{
  return uniqueLemma(surface,definitions,gloss=>{
-  const match=/^(?:(?:n|v|vt|vi|adj|adv)\.\s*)?([\p{Script=Latin}\p{M}'-]+)\s*的\s*([^\n。]+)[。.]?$/u.exec(gloss);
+  const match=/^(?:(?:n|v|vt|vi|adj|adv|pron|det|num)\.\s*)?([\p{Script=Latin}\p{M}'-]+)\s*的\s*([^\n。]+)[。.]?$/u.exec(gloss);
   if(!match)return;
   const [,word,suffix]=match;
   const form=suffix.replace(/\.$/,'').replace(/[稱單數複陽陰時現過來將陳虛擬條詞簡動與級較變態]/g,ch=>han[ch]);
   if(language==='en' && (form==='比较级'||form==='最高级') && !plausibleDegree(surface,word,form==='最高级'))return;
-  if(language==='es'?zhEsForm.test(form)||zhEsPerson.test(form):zhEnForm.test(form))return word;
+  if(language==='es'?zhEsForm.test(form)||zhEsPerson.test(form)||zhEsApocope.test(form):zhEnForm.test(form))return word;
  });
+}
+
+// Some exact English glosses for Spanish apocopes already contain both the
+// grammar and the intended sense. Splitting these is safer than inheriting
+// *all* the senses of a lemma whose independent meanings might not apply.
+export function separateEnglishApocopeGloss(surface:string,language:Language,gloss:string):{definition:string;formNote:string}|undefined {
+ if(language!=='es') return;
+ const raw=normalize(gloss.trim());
+ const match=/^((?:\([^()\r\n]{1,100}\) )?apocopic form of ([\p{Script=Latin}\p{M}'-]+))(?:; +(.+)| \(“([^“”()\r\n]+)”\))$/u.exec(raw);
+ if(!match) return;
+ const [,formNote,lemma,afterSemicolon,inQuotes]=match;
+ // Reuse the relation validator for grammar, language, clicked headword and
+ // reference spelling, including normalization and no self-references.
+ if(verifiedDictionaryLemma(surface,language,[formNote])!==lemma) return;
+ const definition=(afterSemicolon??inQuotes).trim();
+ if(!definition||!/[a-z]/i.test(definition)) return;
+ return {definition,formNote};
+}
+
+export function separateChineseApocopeGloss(surface:string,language:Language,gloss:string):{definition:string;formNote:string}|undefined {
+ if(language!=='es') return;
+ const match=/^([\p{Script=Latin}\p{M}'-]+)\s+\(“([^“”()\r\n]+)”\)\s*的\s*(短尾形式|省尾形|[词詞]尾省略形式)$/u.exec(normalize(gloss.trim()));
+ if(!match) return;
+ const [,lemma,quoted,form]=match;
+ const formNote=lemma+'的'+form,definition=quoted.trim();
+ if(!/\p{Script=Han}/u.test(definition)||verifiedChineseGlossLemma(surface,language,[formNote])!==lemma) return;
+ return {definition,formNote};
 }

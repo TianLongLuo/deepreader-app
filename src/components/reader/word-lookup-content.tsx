@@ -4,6 +4,7 @@ import {wordSpans} from '@/components/study/word-display';
 import {resolveWordParts} from '@/lib/word-parts/resolve';
 import WordPartsNote from './word-parts-note';
 import DictionaryDisclosure from './dictionary-disclosure';
+import DictionaryFormNote from './dictionary-form-note';
 import {Star,Volume2} from 'lucide-react';
 import {useReaderStore} from '@/hooks/use-reader-store';
 import {readingRequest} from './reading-tools';
@@ -80,14 +81,14 @@ export default function WordLookupContent({userId,workspaceId,documentId,selecti
   {guide&&<WordPartsNote key={lookupKey} guide={guide} word={headword} language={definitionLanguage}/>}
   {pronunciation.notice&&<p role="status" className="mb-2 text-xs text-muted-foreground">{pronunciation.notice}</p>}
   {notice&&<p role="status" className="mb-3 text-xs text-muted-foreground">{notice}</p>}
-  <DictionaryDisclosure key={userId} userId={userId} summary={<>词典释义 · {bilingualMode?'中文':'英文'}{dictionary?.meanings[0]?.partOfSpeech?` · ${dictionary.meanings[0].partOfSpeech}`:''}</>}>
+  <DictionaryDisclosure key={userId} userId={userId} summary={<>词典释义 · {bilingualMode?'中文':'英文'}{dictionary?.meanings.length===1&&dictionary.meanings[0].partOfSpeech?` · ${dictionary.meanings[0].partOfSpeech}`:''}</>}>
    <section aria-label="词典释义" className="py-2">
     {pending.dictionary?<p role="status">正在查词…</p>
      :failure?<p className="text-muted-foreground">{failure.message}{failure.retryable&&<button className="ml-2 text-primary" onClick={()=>setDictionaryRetry(n=>n+1)}>重试</button>}</p>
      :dictionary?.definitionMissing?<p className="text-muted-foreground">本站词库暂未收录该词的{bilingualMode?'中文':'英文'}释义。</p>
      :dictionary&&<>
-      {dictionary.definitionLemma&&<p className="mb-1 text-sm text-muted-foreground">原形：<span lang={sourceLanguage} className="font-medium text-foreground [overflow-wrap:anywhere]">{dictionary.definitionLemma}</span></p>}
-      {dictionary.meanings.map((m,i)=><div key={i} className="mb-3"><span className="italic text-muted-foreground">{m.partOfSpeech}</span>{m.definitions.map((d,j)=><p key={j} className="mt-1 leading-6">{d.definition}</p>)}</div>)}
+      {dictionary.meanings.map((m,i)=><div key={i} className="mb-2">{dictionary.meanings.length>1&&m.partOfSpeech&&<span className="text-xs text-muted-foreground">{m.partOfSpeech}</span>}{m.definitions.map((d,j)=><p key={j} className="mt-1 leading-6">{d.definition}</p>)}</div>)}
+      <DictionaryFormNote entry={dictionary} language={sourceLanguage}/>
      </>}
    </section>
   </DictionaryDisclosure>
