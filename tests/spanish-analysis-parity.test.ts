@@ -36,12 +36,20 @@ it('cancellation prevents storing generated Spanish answers and cache entries',a
  const abort=new AbortController();mocks.complete.mockImplementation(async()=>{abort.abort();return {content:JSON.stringify(output)};});
  await expect(new AIExplanationService().explain('w',{paragraphId:'p',sourceLanguage:'es',signal:abort.signal})).rejects.toMatchObject({name:'AbortError'});expect(mocks.create).not.toHaveBeenCalled();expect(mocks.set).not.toHaveBeenCalled();
 });
-it('keeps multilingual citations exact and caches different source/output languages separately',async()=>{
- const input=readingRequestSchema.parse({documentId:'d',mode:'word',sourceLanguage:'es',text:source,language:'Chinese'});
- const answer={answer:'habríamos 是 haber 的条件式第一人称复数。',citations:[{quote:'habríamos salido'}]};const config=await mocks.resolve();config.provider.complete=vi.fn().mockImplementation(async(request:{userPrompt:string})=>({content:JSON.stringify({...answer,answer:JSON.parse(request.userPrompt).outputLanguage==='en'?'habríamos is the first-person plural conditional form of haber.':answer.answer})}));
- const scope={workspaceId:'parity-cache',userId:'u'};expect((await generateReadingAnswer(scope,input,config)).citations[0].quote).toBe('habríamos salido');await generateReadingAnswer(scope,input,config);
- await generateReadingAnswer(scope,{...input,language:'English'},config);await generateReadingAnswer(scope,{...input,sourceLanguage:'en'},config);expect(config.provider.complete).toHaveBeenCalledTimes(3);
- expect(()=>parseGroundedAnswer(JSON.stringify({...answer,citations:[{quote:'habriamos salido'}]}),input)).toThrow();
+it('keeps full-mode citations exact and caches different source/output languages separately',async()=>{
+ const input=readingRequestSchema.parse({documentId:'d',mode:'word',sourceLanguage:'es',targetWord:'habríamos',text:source,language:'Chinese'});
+ const answer={answer:'habríamos 是 haber 的条件式第一人称复数。',citations:[{quote:'habríamos salido'}]};
+ const config=await mocks.resolve();
+ config.provider.complete=vi.fn().mockImplementation(async(request:{userPrompt:string})=>({content:JSON.stringify({...answer,answer:JSON.parse(request.userPrompt).outputLanguage==='en'?'habríamos is the first-person plural conditional form of haber.':answer.answer})}));
+ const scope={workspaceId:'parity-cache',userId:'u'};
+ expect((await generateReadingAnswer(scope,input,config)).citations).toEqual([]);
+ await generateReadingAnswer(scope,input,config);
+ expect((await generateReadingAnswer(scope,{...input,language:'English'},config)).citations[0]?.quote).toBe('habríamos salido');
+ await generateReadingAnswer(scope,{...input,sourceLanguage:'en'},config);
+ expect(config.provider.complete).toHaveBeenCalledTimes(3);
+ const detailed={...input,mode:'ask' as const,definitionMode:'bilingual' as const,question:'解释为什么是条件式'};
+ expect(parseGroundedAnswer(JSON.stringify(answer),detailed).citations).toEqual(answer.citations);
+ expect(()=>parseGroundedAnswer(JSON.stringify({...answer,citations:[{quote:'habriamos salido'}]}),detailed)).toThrow(/引用/);
 });
 it('persists equivalent English analysis and returns saved Spanish without synthesizing English grammar',async()=>{
  const english=structuredClone(output);english.sentence_breakdown=[{...english.sentence_breakdown[0],sentence_text:'We would have left.',subject_core:'We',verb_core:'would have left',sentence_pattern:'SVO'}];english.sentence_roles=[];

@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {AIStreamError,streamBudget,type AIStreamEvent} from '@/lib/ai-stream';
+import {compactChineseWordSource} from '@/lib/compact-lookup-request';
 import {readingExplanationLanguageMatches} from '@/lib/reading-language';
 import {readPartialString} from '@/lib/partial-json-string';
 import type {AICompletionStreamChunk} from '@/types/ai';
@@ -49,7 +50,7 @@ export async function* sharedGeneratedEvents<T>(key:string,signal:AbortSignal|un
  }
 }
 export async function* streamReadingAnswer(scope:{workspaceId:string;userId:string},input:ReadingRequest,config:ResolvedAIConfig,signal?:AbortSignal):AsyncIterable<AIStreamEvent<ReadingAnswer>>{
- signal?.throwIfAborted();input=readingRequestSchema.parse(input);
+ signal?.throwIfAborted();input=compactChineseWordSource(readingRequestSchema.parse(input));
  const requestId=randomUUID(),key=readingAnswerKey(scope,input,config),cached=cachedReadingAnswer(key,config);
  yield {requestId,type:'start',cached:Boolean(cached)};
  if(cached){yield {requestId,type:'complete',value:{...cached,provider:config.providerKey,model:config.model}};return;}

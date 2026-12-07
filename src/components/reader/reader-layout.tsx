@@ -5,6 +5,7 @@ import {watchReaderViewport} from './reader-viewport-resize';
 import {createSemanticHover} from './semantic-hover';
 import { viewportAnchor, type StudyAnchor } from './floating-study-layout';
 import {createAnchorHandle,wordLookupAnchor,type AnchorHandle} from './selection-anchor';
+import {wordLookupOccurrenceOffset} from './word-lookup-occurrence';
 import {originalText,originalRange,projectionFor,projectedRanges,readOriginalSelection} from './original-text';
 import {collectMeaningSources,sourceRange,type MeaningTextSource} from './meaning-text-source';
 import {findEpubSourceElement,occurrenceId,type Occurrence} from './source-position';
@@ -1435,12 +1436,12 @@ export default function ReaderLayout({
     [clearUnderlineAnnotations, document.id, viewportFrame.width, pdfTextState.paragraphs]
   );
 
-  const openWord = useCallback((text: string, location: string, contextText: string, x: number, previousText = '', nextText = '', anchor?:StudyAnchor,anchorHandle?:AnchorHandle) => {
+  const openWord = useCallback((text: string, location: string, contextText: string, x: number, previousText = '', nextText = '', anchor?:StudyAnchor,anchorHandle?:AnchorHandle,contextTargetOffset?:number) => {
     if(flipModeRef.current){anchorHandle?.dispose();return;}
     pronounceLookup(text,useReaderStore.getState().sourceLanguage);
     closeExplanationPanel();
     const rect = containerRef.current?.getBoundingClientRect();
-    setToolSelection({kind:'word',anchorHandle,anchor,text,location,contextText,previousText,nextText,side:oppositeSide(x,rect?.left||0,rect?.width||window.innerWidth)});
+    setToolSelection({kind:'word',anchorHandle,anchor,text,location,contextText,previousText,nextText,contextTargetOffset,side:oppositeSide(x,rect?.left||0,rect?.width||window.innerWidth)});
     setShowDetailed(false);
     setToolsOpen(true);
   }, [closeExplanationPanel,pronounceLookup]);
@@ -1476,7 +1477,8 @@ export default function ReaderLayout({
       if (lookupWord&&lookupRange) {
         const index=pdfTextState.paragraphs.indexOf(paragraph);
         const {anchor,anchorHandle}=wordLookupAnchor(event.currentTarget,lookupRange,{x:event.clientX,y:event.clientY});
-        openWord(lookupWord,getPdfSelectionKey(document.id,paragraph.id),paragraph.text,anchor?.left??event.clientX,pdfTextState.paragraphs[index-1]?.text,pdfTextState.paragraphs[index+1]?.text,anchor,anchorHandle);
+        const contextTargetOffset=wordLookupOccurrenceOffset(event.currentTarget,lookupRange,paragraph.text,lookupWord);
+        openWord(lookupWord,getPdfSelectionKey(document.id,paragraph.id),paragraph.text,anchor?.left??event.clientX,pdfTextState.paragraphs[index-1]?.text,pdfTextState.paragraphs[index+1]?.text,anchor,anchorHandle,contextTargetOffset);
         return;
       }
       openPdfParagraph(paragraph, event.currentTarget);
@@ -1608,7 +1610,8 @@ export default function ReaderLayout({
         if(hit){
           const wordCfi=contents.cfiFromRange(hit.originalRange);
           const {anchor,anchorHandle}=wordLookupAnchor(element,hit.originalRange,{x:event.clientX,y:event.clientY},()=>findEpubSourceElement(epubContentsRef.current,wordCfi));
-          openWord(hit.word,wordCfi,sourceText(element),anchor?.left??event.clientX,sourceText(element.previousElementSibling),sourceText(element.nextElementSibling),anchor,anchorHandle);
+          const contextText=sourceText(element),contextTargetOffset=wordLookupOccurrenceOffset(element,hit.originalRange,contextText,hit.word);
+          openWord(hit.word,wordCfi,contextText,anchor?.left??event.clientX,sourceText(element.previousElementSibling),sourceText(element.nextElementSibling),anchor,anchorHandle,contextTargetOffset);
           return;
         }
         handleParagraphClick(element, contents);
@@ -2135,7 +2138,9 @@ export default function ReaderLayout({
           }
           const cfi=contents.cfiFromRange(originalRange(range));
           const {anchor,anchorHandle}=wordLookupAnchor(block??(parent as HTMLElement|null)??contents.document.body,range,{x:event.clientX,y:event.clientY},()=>findEpubSourceElement(epubContentsRef.current,cfi));
-          openWord(text,cfi,sourceText(block)||sourceText(parent),anchor?.left??event.clientX,sourceText(block?.previousElementSibling),sourceText(block?.nextElementSibling),anchor,anchorHandle);
+          const blockText=sourceText(block),contextText=blockText||sourceText(parent),contextBlock=blockText?block:parent;
+          const contextTargetOffset=contextBlock?wordLookupOccurrenceOffset(contextBlock,range,contextText,text):undefined;
+          openWord(text,cfi,contextText,anchor?.left??event.clientX,sourceText(block?.previousElementSibling),sourceText(block?.nextElementSibling),anchor,anchorHandle,contextTargetOffset);
         };
         contents.document.addEventListener('pointerdown',down,true);contents.document.addEventListener('mouseup',up);
         own(()=>contents.document.removeEventListener('pointerdown',down,true));own(()=>contents.document.removeEventListener('mouseup',up));

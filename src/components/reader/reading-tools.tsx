@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import DictionaryFormNote from "./dictionary-form-note";
 import DictionaryMeanings from "./dictionary-meanings";
 import { useLookupPronunciation } from "./use-lookup-pronunciation";
+import {prepareReaderWordRequest} from '@/lib/compact-lookup-request';
 import {requestReadingAnswer} from '@/lib/reading-stream-session';
 import type {ReadingRequest} from '@/server/reading-assistant/service';
 import { useReaderStore } from "@/hooks/use-reader-store";
@@ -148,7 +149,10 @@ export default function ReadingTools({
       const context=selection?.contextText || selection?.text || term;
       const [lexical,contextual] = await Promise.allSettled([
         readingRequest(`/api/dictionary?word=${encodeURIComponent(term.trim().normalize('NFC'))}&language=${sourceLanguage}&definitionLanguage=${bilingualMode?'zh':'en'}`,{signal}).then(data=>{if(!signal.aborted)setDictionary(data);return data;}),
-        requestReadingAnswer({documentId,mode:'word',targetWord:term.trim(),text:context.slice(0,24000),previousText:selection?.previousText?.slice(0,6000),nextText:selection?.nextText?.slice(0,6000),level:readingLevel,language:explanationLanguage,definitionMode:bilingualMode?'bilingual':'monolingual',sourceLanguage},signal,text=>{if(!signal.aborted)setWordDraft(text);}).then(data=>{if(!signal.aborted)setWordAnswer({word:term.trim(),answer:data});return data;})
+        requestReadingAnswer(prepareReaderWordRequest({documentId,mode:'word',targetWord:term.trim(),text:context,
+          targetOffset:term.trim()===selection?.text.trim()?selection.contextTargetOffset:undefined,
+          previousText:selection?.previousText,nextText:selection?.nextText,
+          level:readingLevel,language:explanationLanguage,definitionMode:bilingualMode?'bilingual':'monolingual',sourceLanguage}),signal,text=>{if(!signal.aborted)setWordDraft(text);}).then(data=>{if(!signal.aborted)setWordAnswer({word:term.trim(),answer:data});return data;})
       ]);
       if(signal.aborted)return;
       if(lexical.status==='fulfilled')setDictionary(lexical.value);

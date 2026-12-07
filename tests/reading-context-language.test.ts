@@ -27,10 +27,10 @@ it.each(['es','Spanish','西语'])('keeps Spanish-only lookup available (%s)',la
  expect(prompt.systemPrompt).toContain('Write the contextual explanation ONLY in Spanish');
  expect(JSON.parse(prompt.userPrompt).outputLanguage).toBe('es');
 });
-it('rejects all-English or token-Chinese answers for a Chinese lookup and retains verbatim evidence',()=>{
+it('rejects all-English or token-Chinese answers for a compact Chinese lookup and omits surplus citations',()=>{
  for(const answer of [english,'释义：'+english])expect(()=>parseGroundedAnswer(wire(answer),input)).toThrow(expect.objectContaining({code:'INVALID_LANGUAGE'}));
  const answer=chinese+' “'+source+'”';
- expect(parseGroundedAnswer(wire(answer),input)).toEqual({answer,citations:[{quote:source}]});
+ expect(parseGroundedAnswer(wire(answer),input)).toEqual({answer,citations:[]});
 });
 it('rejects clearly wrong English/Spanish output but permits target words and actual source quotations',()=>{
  const en={...input,sourceLanguage:'es' as const,definitionMode:'monolingual' as const,language:'English'};

@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useMemo,useState,type MouseEvent} from 'react';
+import {prepareReaderWordRequest} from '@/lib/compact-lookup-request';
 import {wordSpans} from '@/components/study/word-display';
 import {resolveWordParts} from '@/lib/word-parts/resolve';
 import {hasSemanticCue} from '@/lib/word-parts/display';
@@ -42,11 +43,11 @@ export default function WordLookupContent({dictionaryCache,userId,workspaceId,do
  const excerpt=useMemo(()=>wordSpans(context,word).map((part,i)=>part.highlight
   ?<mark key={i} className="rounded bg-primary/15 text-inherit">{part.text}</mark>:part.text),[context,word]);
  const saved=entries.some(e=>e.kind==='word'&&e.text===word&&e.location===selection?.location);
- const location=selection?.location,previousText=selection?.previousText?.slice(0,6000),nextText=selection?.nextText?.slice(0,6000);
- const text=context.slice(0,24000);
- const contextRequest=useMemo<ReadingRequest>(()=>({documentId,mode:'word',targetWord:word,text,previousText,nextText,
-  level:readingLevel,language:explanationLanguage,definitionMode:bilingualMode?'bilingual':'monolingual',sourceLanguage}),
-  [documentId,word,text,previousText,nextText,readingLevel,explanationLanguage,bilingualMode,sourceLanguage]);
+ const location=selection?.location,previousText=selection?.previousText,nextText=selection?.nextText,targetOffset=selection?.contextTargetOffset;
+ const contextRequest=useMemo<ReadingRequest>(()=>prepareReaderWordRequest({documentId,mode:'word',targetWord:word,
+  text:context,previousText,nextText,targetOffset,level:readingLevel,language:explanationLanguage,
+  definitionMode:bilingualMode?'bilingual':'monolingual',sourceLanguage}),
+  [documentId,word,context,previousText,nextText,targetOffset,readingLevel,explanationLanguage,bilingualMode,sourceLanguage]);
  // An anchor is a UI/save location, not model input. Moving it alone leaves a live stream intact.
  const streamOwner=useMemo(()=>({workspaceId,userId,aiEpoch,contextRequest}),[workspaceId,userId,aiEpoch,contextRequest]);
  const contextual=useReadingAnswerStream(streamOwner),additional=useReadingAnswerStream(streamOwner);

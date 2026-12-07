@@ -12,6 +12,8 @@ export type ReadingSelection = {
   kind?: 'word'|'paragraph';
   side?: 'left'|'right';
   contextText?: string;
+  /** UTF-16 index of the clicked word within the original contextText. */
+  contextTargetOffset?: number;
   text: string;
   location: string;
   previousText?: string;

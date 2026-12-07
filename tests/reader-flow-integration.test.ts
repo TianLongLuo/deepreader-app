@@ -26,7 +26,7 @@ vi.mock('react-reader',()=>({ReactReaderStyle:{readerArea:{}},ReactReader:(props
 vi.mock('next/link',()=>({default:(props:Record<string,unknown>)=>createElement('a',props)}));
 vi.mock('@/components/reader/study-dock',()=>({default:({children,panel,open,anchor}:{children:unknown;panel:unknown;open:boolean;anchor?:unknown})=>createElement('div',{'data-reading-body':true,'data-lookup-geometry':open?JSON.stringify(anchor):undefined},children as never,open?panel as never:null)}));
 vi.mock('@/components/reader/reader-utilities',()=>({default:()=>null}));
-vi.mock('@/components/reader/word-lookup-content',()=>({default:()=>createElement('div',{'data-testid':'word-panel'})}));
+vi.mock('@/components/reader/word-lookup-content',()=>({default:({selection}:{selection?:{contextTargetOffset?:number;contextText?:string;text?:string}})=>createElement('div',{'data-testid':'word-panel','data-context-offset':selection?.contextTargetOffset,'data-context-text':selection?.contextText,'data-word':selection?.text})}));
 vi.mock('@/components/reader/explanation-panel',()=>({default:()=>createElement('div',{'data-testid':'grammar-panel'})}));
 vi.mock('@/components/reader/pdf-original-view',()=>({default:()=>null}));
 vi.mock('@/hooks/use-meaning-group-reading',()=>({useMeaningGroupReading:(input:any)=>{fixture.budgets.push(input.budget);return ({unsupported:false,skipped:0,retry:()=>{},pending:0,ready:0,failed:0,blocked:false,deferred:0,retryAt:null});}}));
@@ -266,7 +266,7 @@ it('moves focus to Aa after keyboard toolbar activation but never schedules that
 it.each(['click','selection'])('anchors an EPUB %s to the word, in outer viewport coordinates',async mode=>{
  const view=mount();await waitFor(()=>expect(view.container.querySelector('[data-reading-phase]')?.getAttribute('data-reading-phase')).toBe('ready'));
  const doc=fixture.instances[0].content.document,p=doc.querySelector('p')!;
- const word=doc.createRange();word.setStart(p.firstChild!,4);word.setEnd(p.firstChild!,9);
+ const word=doc.createRange();word.setStart(p.firstChild!,10);word.setEnd(p.firstChild!,13);
  Object.defineProperty(doc.defaultView!.Range.prototype,'getClientRects',{configurable:true,value:()=>[new DOMRect(46,123,55,21)]});
  doc.defaultView!.frameElement!.getBoundingClientRect=()=>new DOMRect(20,30,900,600);
  if(mode==='selection'){
@@ -276,7 +276,10 @@ it.each(['click','selection'])('anchors an EPUB %s to the word, in outer viewpor
    Object.defineProperty(doc,'caretRangeFromPoint',{configurable:true,value:()=>word});
    fireEvent.click(p,{clientX:74,clientY:132});
  }
- await screen.findByTestId('word-panel');
+ const panel=await screen.findByTestId('word-panel');
+ expect(panel.getAttribute('data-context-offset')).toBe('10');
+ expect(panel.getAttribute('data-word')).toBe('CAT');
+ expect(panel.getAttribute('data-context-text')).toBe('CAT after CAT. Book paragraph with sufficient prose.');
  expect(JSON.parse(view.container.querySelector('[data-lookup-geometry]')!.getAttribute('data-lookup-geometry')!)).toEqual({left:66,top:153,right:121,bottom:174});
 });
 
@@ -290,7 +293,9 @@ it('anchors an explicitly selected PDF word to its range even when the release i
  const previous=Object.getOwnPropertyDescriptor(Range.prototype,'getClientRects');
  Object.defineProperty(Range.prototype,'getClientRects',{configurable:true,value:function(this:Range){return this.startOffset===6&&this.endOffset===14?[new DOMRect(32,138,70,18)]:[];}});
  try{
-   fireEvent.click(el,{clientX:250,clientY:210});await screen.findByTestId('word-panel');
+   fireEvent.click(el,{clientX:250,clientY:210});const panel=await screen.findByTestId('word-panel');
+   expect(panel.getAttribute('data-context-offset')).toBe('6');
+   expect(panel.getAttribute('data-context-text')).toBe('First sentence ends here.');
    expect(JSON.parse(view.container.querySelector('[data-lookup-geometry]')!.getAttribute('data-lookup-geometry')!)).toEqual({left:32,top:138,right:102,bottom:156});
  }finally{
    sel.removeAllRanges();
