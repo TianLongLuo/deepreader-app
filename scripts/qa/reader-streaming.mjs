@@ -85,8 +85,8 @@ const server=http.createServer(async(req,res)=>{
   if(pathname==='/api/reading-assistant'&&input.mode==='word'&&input.documentId?.includes('compact-lookup')){
    stats.reading++;
    const answer=input.definitionMode!=='bilingual'?'A fish.':input.sourceLanguage==='es'
-    ?'词义：月，月份（mes 的复数）\n语境：与 hace unos seis 搭配，说的是大约六个月之前发生的事。\n点拨：hace 加时间表示距今多久，也可以说 hace dos días，意思是两天前。'
-    :'词义：鲈鱼\n语境：caught a bass 指钓到一条鱼，不是句首那个修饰 player 的 bass。\n点拨：表示乐器或低音的 bass 读法不同，查词时可以先看它搭配的动词。';
+    ?'词义：月，月份（mes 的复数）\n语境：hace 加时间表示距今多久，hace unos seis meses 就是大约六个月前。'
+    :'词义：鲈鱼\n语境：caught a bass 指钓到一条鲈鱼；前面的 bass player 才是在说乐手。';
    return ndjson(res,{answer,citations:[],provider:'fixture',model:'fixture'},[],answer,input.definitionMode==='bilingual'?answer.indexOf('\n'):undefined);
   }
   if(pathname==='/api/reading-assistant'){stats.reading++;return ndjson(res,{answer:'Fixture contextual meaning.',citations:[],provider:'fixture',model:'fixture'},[],'Fixture contextual meaning.');}

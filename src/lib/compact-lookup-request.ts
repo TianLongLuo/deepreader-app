@@ -8,7 +8,7 @@ export function isCompactChineseWordLookup(input:LookupLanguageInput):boolean{
  return input.mode==='word'&&readingExplanationLanguage(input)==='zh';
 }
 
-export function isThreeLineChineseWordLookup(input:LookupLanguageInput):boolean{
+export function isBilingualChineseWordLookup(input:LookupLanguageInput):boolean{
  return input.definitionMode==='bilingual'&&isCompactChineseWordLookup(input);
 }
 

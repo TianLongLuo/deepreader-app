@@ -15,7 +15,7 @@ import type * as StreamService from '../../src/server/reading-assistant/stream-s
 import type {AICompletionRequest} from '../../src/types/ai';
 import {readContextualWordLines} from '../../src/lib/contextual-word-lines';
 
-const baseline='eb3728ea903d481ce91cdceaf963d0c4f47a2c2c';
+const baseline='031efee9aa8c5fb757d2947f0236fa1c8b3c1e01';
 const maxCalls=8;
 type Version='before'|'after';
 type Pipeline={make:typeof LookupService.readingCompletionRequest;run:typeof StreamService.streamReadingAnswer;parse:typeof LookupService.readingRequestSchema.parse};
@@ -49,19 +49,27 @@ function loadBaseline(){
  assert.equal(git('rev-parse',`${baseline}^{commit}`).trim(),baseline);
  const seen=new Map<string,unknown>();
  const folder='src/server/reading-assistant';
- function readBaseline(relative:'service'|'stream-service'){
-  if(seen.has(relative))return seen.get(relative);
-  const projectFile=`${folder}/${relative}.ts`,file=resolve(projectFile),nativeRequire=createRequire(file);
+ const legacyFormatFiles=new Set([
+  `${folder}/service.ts`,`${folder}/stream-service.ts`,`${folder}/contextual-word-answer.ts`,
+  'src/lib/compact-lookup-request.ts',
+ ]);
+ function readBaseline(projectFile:string){
+  if(seen.has(projectFile))return seen.get(projectFile);
+  const file=resolve(projectFile),nativeRequire=createRequire(file);
   const oldSource=git('show',`${baseline}:${projectFile}`);
   const oldJs=ts.transpileModule(oldSource,{fileName:file,compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText;
-  const localModule={exports:{}};seen.set(relative,localModule.exports);
-  const load=(id:string)=>id==='./service'?readBaseline('service'):nativeRequire(id);
+  const localModule={exports:{}};seen.set(projectFile,localModule.exports);
+  const load=(id:string)=>{
+   const path=id.startsWith('@/')?'src/'+id.slice(2)+'.ts':id.startsWith('.')?
+    resolve(dirname(file),id+'.ts').slice(process.cwd().length+1):'';
+   return legacyFormatFiles.has(path)?readBaseline(path):nativeRequire(id);
+  };
   new Function('require','module','exports','__filename','__dirname',oldJs)(load,localModule,localModule.exports,file,dirname(file));
-  seen.set(relative,localModule.exports);
+  seen.set(projectFile,localModule.exports);
   return localModule.exports;
  }
- const service=readBaseline('service') as typeof LookupService;
- const stream=readBaseline('stream-service') as typeof StreamService;
+ const service=readBaseline(`${folder}/service.ts`) as typeof LookupService;
+ const stream=readBaseline(`${folder}/stream-service.ts`) as typeof StreamService;
  return {make:service.readingCompletionRequest,run:stream.streamReadingAnswer,parse:service.readingRequestSchema.parse} satisfies Pipeline;
 }
 
@@ -107,10 +115,10 @@ async function run(sample:Sample,version:Version,pipeline:Pipeline,config:Resolv
     result.finishedMs=ms(performance.now()-started);
     result.firstVisibleMs??=result.finishedMs;
     const answer=event.value.answer;
-    const sections=version==='after'?readContextualWordLines(answer):[];
+    const sections=readContextualWordLines(answer);
     result.answerChars=Array.from(sections.length?sections.map(row=>row.body).join(''):answer).length;
-    result.sections=version==='after'?sections.length:null;
-    result.senseOk=sample.sense.test(version==='after'?(sections[0]?.body??answer.split(/\r?\n/,1)[0]):answer);
+    result.sections=sections.length;
+    result.senseOk=sample.sense.test(sections[0]?.body??answer.split(/\r?\n/,1)[0]);
     result.status='ok';
     break;
    }
@@ -138,7 +146,7 @@ function paired(results:Timing[]){
   answerChars:median(pairs.map(p=>p[version].answerChars!)),
  });
  return {pairedCases:pairs.length,bothSensesCorrect:pairs.filter(p=>p.before.senseOk&&p.after.senseOk).length,
-  afterThreeSections:pairs.filter(p=>p.after.sections===3).length,before:metrics('before'),after:metrics('after')};
+  afterTwoSections:pairs.filter(p=>p.after.sections===2).length,before:metrics('before'),after:metrics('after')};
 }
 
 async function main(){
@@ -165,22 +173,19 @@ async function main(){
    saveRawPrompt:false,saveRawResponse:false,saveRequestInput:false,cacheEnabled:false,provider:{
     async complete(){throw new Error('Synthetic self-check requires streaming');},
     async *stream(request){
-     const plain=request.responseFormat==='text';
-     const target=plain?/<<(.+?)>>/.exec(request.userPrompt)?.[1]:JSON.parse(request.userPrompt).targetWord;
+     assert.equal(request.responseFormat,'text');
+     const target=/<<(.+?)>>/.exec(request.userPrompt)?.[1];
      const sample=samples.find(s=>s.input.targetWord===target);assert.ok(sample);
-     const text=plain?'词义：'+sample.fixtureAnswer+'\n语境：这个含义由前后的搭配决定。\n点拨：读到多义词时，先看它紧邻的词。'
-      :JSON.stringify({answer:sample.fixtureAnswer});
-     const split=plain?text.indexOf('\n'):15;
+     const base='词义：'+sample.fixtureAnswer+'\n语境：这个含义由前后的搭配决定。';
+     const text=base+(request.maxTokens===400?'\n点拨：读到多义词时，先看它紧邻的词。':'');
+     const split=text.indexOf('\n');
      yield {content:text.slice(0,split)};await pause(5);yield {content:text.slice(split)};
     }}};
   await collect(config);
   for(const row of results){
-   assert.equal(row.status,'ok');assert.equal(row.senseOk,true);assert.equal(row.tokenCap,row.version==='before'?120:400);assert.equal(row.providerCalls,0);
+   assert.equal(row.status,'ok');assert.equal(row.senseOk,true);assert.equal(row.tokenCap,row.version==='before'?400:140);assert.equal(row.providerCalls,0);
    assert.ok(row.firstVisibleMs!==null&&row.finishedMs!==null&&row.finishedMs>=row.firstVisibleMs);
-   if(row.version==='after'){
-    assert.equal(row.sections,3);
-    assert.ok(row.userBytes!<results.find(p=>p.version==='before'&&p.sample===row.sample)!.userBytes!);
-   }
+   assert.equal(row.sections,row.version==='before'?3:2);
   }
   console.log(JSON.stringify({mode:'fixture-only',baseline:baseline.slice(0,7),providerCalls:0,completed:results.length,results}));
   return;
@@ -202,7 +207,8 @@ async function main(){
   const config=await aiConfigResolver.resolve(admin.workspaceMembers[0].workspaceId,email);
   for(const sample of samples){
    const old=before.make(before.parse(sample.input),config),updated=after.make(after.parse(sample.input),config);
-   if(updated.userPrompt.length>=old.userPrompt.length||updated.maxTokens!==Math.min(400,config.maxTokens)||old.maxTokens!==Math.min(120,config.maxTokens))
+   if(updated.userPrompt!==old.userPrompt||updated.systemPrompt.length>=old.systemPrompt.length||
+     updated.maxTokens!==Math.min(140,config.maxTokens)||old.maxTokens!==Math.min(400,config.maxTokens))
     throw Error('Unexpected before/after lookup payloads');
   }
   await collect(config);

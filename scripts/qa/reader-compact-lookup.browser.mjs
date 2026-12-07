@@ -58,18 +58,29 @@ try{
    try{await context.getByText(bilingual?sample.answer:'A fish.',{exact:true}).waitFor();}
    catch(error){console.error('Synthetic popup state',JSON.stringify({inputs,content:await panel.allTextContents(),errors}));throw error;}
    if(bilingual){
-    const tip=context.getByText(lang==='es'?/hace dos días/:/读法不同/);
-    assert.equal(await context.locator('strong').textContent(),sample.answer);
-    assert.equal(await tip.count(),0,'Gloss should render before the follow-up');
-    await tip.waitFor();
+    const follow=context.getByText(lang==='es'?/hace 加时间/:/caught a bass 指/);
+    assert.equal(await follow.count(),0,'Gloss should render before the follow-up');
+    await follow.waitFor();
     assert.ok(!(await context.textContent()).match(/词义：|语境：|点拨：/));
+    const typography=await follow.evaluate(el=>{
+     const {fontSize,lineHeight,fontWeight,backgroundColor}=getComputedStyle(el);
+     return {fontSize,lineHeight:parseFloat(lineHeight),fontWeight,backgroundColor};
+    });
+    assert.equal(typography.fontSize,'13px');
+    assert.ok(Math.abs(typography.lineHeight-20.8)<0.1);
+    assert.equal(typography.fontWeight,'400');
+    assert.equal(typography.backgroundColor,'rgba(0, 0, 0, 0)');
+    assert.equal(await context.getByText(sample.answer,{exact:true}).evaluate(el=>getComputedStyle(el).fontSize),'13px');
+    const body=context.locator('[lang="zh-Hans"]');
+    const visualLines=await body.evaluate(el=>Math.round(el.getBoundingClientRect().height/parseFloat(getComputedStyle(el).lineHeight)));
+    assert.ok(visualLines>=2&&visualLines<=3,'Normal desktop and mobile samples fit in two or three visual lines');
     assert.ok(await context.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'No horizontal overflow');
    }
    assert.equal(inputs.length,1);
    const input=readingRequestSchema.parse(inputs[0]),prompt=readingCompletionRequest(input,{maxTokens:1000});
    assert.equal(input.targetWord,sample.term);
    assert.equal(input.text,bilingual?sample.source:sample.passage);
-   assert.equal(prompt.maxTokens,bilingual?400:600);
+   assert.equal(prompt.maxTokens,bilingual?140:600);
    if(bilingual){
     assert.equal(input.previousText,sample.previous);
     assert.equal(input.nextText,sample.following);

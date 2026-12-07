@@ -65,7 +65,7 @@ it('streams the valid answer before completion using the same budget and shape a
  let finish!:()=>void;
  const hold=new Promise<void>(resolve=>{finish=resolve;});
  const stream:NonNullable<ResolvedAIConfig['provider']['stream']>=async function*(call){
-  expect(call.maxTokens).toBe(400);expect(call.userPrompt).toContain('Sentence: Llegó hace unos seis <<meses>>.');
+  expect(call.maxTokens).toBe(140);expect(call.userPrompt).toContain('Sentence: Llegó hace unos seis <<meses>>.');
   yield {content:'{"answer":"月，月份'};await hold;yield {content:'（mes 的复数）。"}'};
  };
  const iterator=streamReadingAnswer(scope,request,config({provider:{complete:vi.fn(),stream}}))[Symbol.asyncIterator]();
@@ -77,7 +77,7 @@ it('streams the valid answer before completion using the same budget and shape a
  await iterator.next();
  const complete=vi.fn().mockResolvedValue({content:'{"answer":"月，月份（mes 的复数）。"}'});
  expect(await generateReadingAnswer(scope,request,config({provider:{complete}}))).toEqual({answer:'月，月份（mes 的复数）。',citations:[]});
- expect(complete.mock.calls[0][0].maxTokens).toBe(400);
+ expect(complete.mock.calls[0][0].maxTokens).toBe(140);
 });
 
 it('preserves exact target offsets through request validation instead of selecting a different occurrence',()=>{
@@ -99,9 +99,12 @@ it('lets the model distinguish repeats inside one sentence without altering the 
 it('uses one marked sentence and plain-text sampling for Chinese word lookups',()=>{
  const text='Someone waited nearby. The bass player later caught a bass while fishing. Unsent following sentence.';
  const prompt=readingCompletionRequest(input('en',{targetWord:'bass',text,targetOffset:text.lastIndexOf('bass')}),config());
- expect(prompt).toMatchObject({maxTokens:400,temperature:0.3,responseFormat:'text'});
+ expect(prompt).toMatchObject({maxTokens:140,temperature:0.3,responseFormat:'text'});
+ expect(readingCompletionRequest(input('es'),config({maxTokens:90})).maxTokens).toBe(90);
  expect(prompt.userPrompt).toBe('Sentence: The bass player later caught a <<bass>> while fishing.');
- expect(prompt.systemPrompt).toMatch(/词义：[\s\S]+语境：[\s\S]+点拨：/);
+ expect(prompt.systemPrompt).toMatch(/词义：[\s\S]+语境：/);
+ expect(prompt.systemPrompt).toContain('50–70 Chinese characters');
+ expect(prompt.systemPrompt).not.toContain('点拨：');
  expect(readingCompletionRequest(input('en',{definitionMode:'monolingual',language:'Chinese'}),config()).maxTokens).toBe(120);
 });
 it('sends one preceding sentence when needed and preserves Spanish accents',()=>{
@@ -109,20 +112,21 @@ it('sends one preceding sentence when needed and preserves Spanish accents',()=>
  const prompt=readingCompletionRequest(input('es',{text}),config());
  expect(prompt.userPrompt).toBe('Sentence: Llegó hace unos seis <<meses>>.\nPrevious: Se había mudado.');
 });
-it('publishes a visible first gloss before the context and tip reach the provider stream',async()=>{
+it('streams the first gloss immediately and omits an unexpected third line',async()=>{
  let finish!:()=>void;
  const hold=new Promise<void>(resolve=>{finish=resolve;});
- const output='词义：河岸\n语境：与水位上涨有关。\n点拨：这里的 bank 不是银行。';
+ const output='词义：河岸\n语境：与水位上涨有关。';
  const stream:NonNullable<ResolvedAIConfig['provider']['stream']>=async function*(){
   yield {content:'词'};yield {content:'义：'};yield {content:'河岸'};
   await hold;yield {content:output.slice('词义：河岸'.length)+'\n'};
+  yield {content:'点拨：这里的 bank 不是银行。'};
  };
  const task=streamReadingAnswer(scope,input('en'),config({provider:{complete:vi.fn(),stream}}))[Symbol.asyncIterator]();
  try{
   expect((await task.next()).value).toMatchObject({type:'start'});
   expect((await task.next()).value).toMatchObject({type:'delta',text:'词义：河岸'});
   finish();
-  expect((await task.next()).value).toMatchObject({type:'delta',text:'\n语境：与水位上涨有关。\n点拨：这里的 bank 不是银行。'});
+  expect((await task.next()).value).toMatchObject({type:'delta',text:'\n语境：与水位上涨有关。'});
   expect((await task.next()).value).toMatchObject({type:'complete',value:{answer:output,citations:[]}});
  }finally{finish();await task.return?.();}
 },2000);
@@ -136,7 +140,7 @@ it('for plain-text results keeps a valid gloss when a supplemental line is malfo
 });
 
 it('keeps a short cited collocation when its Chinese meaning immediately follows',()=>{
- const answer='词义：隐含的条件\n点拨：口语会问“What\'s the catch?”（有什么附加条件？），表示担心另有门槛。';
+ const answer='词义：隐含的条件\n语境：口语会问“What\'s the catch?”（有什么附加条件？），表示担心另有门槛。';
  expect(parseGroundedAnswer(answer,input('en',{targetWord:'catch',text:'The catch is that you pay first.'})).answer).toBe(answer);
 });
 
@@ -149,4 +153,15 @@ it('does not show a supplemental draft that later fails its language check',asyn
  for await(const event of streamReadingAnswer(scope,input('en'),config({provider:{complete:vi.fn(),stream}})))events.push(event);
  expect(events.filter(e=>e.type==='delta').map(e=>e.text).join('')).toBe('词义：河岸');
  expect(events.at(-1)).toMatchObject({type:'complete',value:{answer:'词义：河岸'}});
+});
+
+it('caps a legacy JSON answer at the same two labeled rows in both response paths',async()=>{
+ const expected='词义：河岸\n语境：说的是船只停靠的岸边。';
+ const answer=JSON.stringify({answer:expected+'\n点拨：额外第三段。'});
+ expect(parseGroundedAnswer(answer,input('en')).answer).toBe(expected);
+ const stream:NonNullable<ResolvedAIConfig['provider']['stream']>=async function*(){yield {content:answer};};
+ const events=[];
+ for await(const event of streamReadingAnswer(scope,input('en'),config({provider:{complete:vi.fn(),stream}})))events.push(event);
+ expect(events.filter(e=>e.type==='delta').map(e=>e.text).join('')).toBe(expected);
+ expect(events.at(-1)).toMatchObject({type:'complete',value:{answer:expected}});
 });

@@ -440,7 +440,7 @@ it('shows all verified alternatives without implying a context choice when evide
  expect(within(section).queryByText(/其他可能原形/)).toBeNull();
 });
 
-it('shows the Chinese gloss first, hides split output labels, and adds a quieter tip when it arrives',async()=>{
+it('streams a compact Chinese gloss and context without exposing labels or the legacy tip',async()=>{
  useReaderStore.setState({sourceLanguage:'es',bilingualMode:true});
  const encoder=new TextEncoder();
  let controller!:ReadableStreamDefaultController<Uint8Array>;
@@ -451,16 +451,50 @@ it('shows the Chinese gloss first, hides split output labels, and adds a quieter
   :new Response(wire,{headers:{'Content-Type':'application/x-ndjson'}}));
  render(view('meses','Llegó hace unos meses.'));
  const section=screen.getByRole('region',{name:'语境解析'});
- const gloss='词义：月，月份';
+ const gloss='词义：月，月份（mes 的复数）';
  await act(async()=>{event({type:'start',cached:false});event({type:'delta',text:gloss+'\n语'});});
  const first=await within(section).findByText('月，月份',{exact:true});
  expect(first.tagName).toBe('STRONG');
+ expect(first.classList.contains('font-semibold')).toBe(true);
+ expect(first.parentElement?.textContent).toBe('月，月份（mes 的复数）');
+ expect(first.textContent).not.toContain('mes');
  expect(section.textContent).not.toContain('词义：');
  expect(within(section).queryByText('语',{exact:true})).toBeNull();
  const rest='境：说明过去了几个月。\n点拨：hace dos meses 表示两个月前。';
  await act(async()=>{event({type:'delta',text:rest});event({type:'complete',value:{answer:gloss+'\n语'+rest}});controller.close();});
- await within(section).findByText('说明过去了几个月。',{exact:true});
- const tip=within(section).getByText('hace dos meses 表示两个月前。',{exact:true});
- expect(tip.className).toContain('text-muted-foreground');
+ const context=await within(section).findByText('说明过去了几个月。',{exact:true});
+ expect(within(section).queryByText('hace dos meses 表示两个月前。',{exact:true})).toBeNull();
  expect(section.textContent).not.toMatch(/语境：|点拨：/);
+ expect(section.classList.contains('text-[13px]/[1.6]')).toBe(true);
+ expect(section.classList.contains('py-3')).toBe(false);
+ expect(within(section).getByRole('heading').classList.contains('mb-2')).toBe(false);
+ expect(first.closest('p')?.classList.contains('text-lg')).toBe(false);
+ expect(context.closest('strong')).toBeNull();
+ expect(context.parentElement?.className).toContain('[overflow-wrap:anywhere]');
+});
+
+it.each(['en','es'] as const)('keeps unlabeled bilingual %s responses readable without extra spacing',async sourceLanguage=>{
+ useReaderStore.setState({sourceLanguage,bilingualMode:true});
+ const context='旧版短释义。',reason='因为这里指经过的时间。';
+ vi.stubGlobal('fetch',async(url:string)=>url.startsWith('/api/dictionary?')
+  ?Response.json({word:'qzxv',meanings:[]})
+  :answer(`${context}\n\n${reason}`));
+ render(view('qzxv','qzxv'));
+ const section=screen.getByRole('region',{name:'语境解析'});
+ await within(section).findByText(context,{exact:true});
+ expect(within(section).getByText(reason,{exact:true})).toBeTruthy();
+ expect(section.classList.contains('text-[13px]/[1.6]')).toBe(true);
+ expect(section.querySelector('.space-y-2')).toBeNull();
+});
+
+it('preserves the formatted contextual layout for a monolingual lookup',async()=>{
+ useReaderStore.setState({sourceLanguage:'en',bilingualMode:false,explanationLanguage:'English'});
+ vi.stubGlobal('fetch',async(url:string)=>url.startsWith('/api/dictionary?')
+  ?Response.json({word:'qzxv',meanings:[]})
+  :answer('A **particular** meaning.'));
+ render(view('qzxv','qzxv'));
+ const section=screen.getByRole('region',{name:'语境解析'});
+ expect((await within(section).findByText('particular')).tagName).toBe('STRONG');
+ expect(section.classList.contains('py-3')).toBe(true);
+ expect(within(section).getByRole('heading').classList.contains('mb-2')).toBe(true);
 });

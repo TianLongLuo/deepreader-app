@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {AIStreamError,streamBudget,type AIStreamEvent} from '@/lib/ai-stream';
-import {compactChineseWordSource,isThreeLineChineseWordLookup} from '@/lib/compact-lookup-request';
+import {compactChineseWordSource,isBilingualChineseWordLookup} from '@/lib/compact-lookup-request';
 import {readingExplanationLanguageMatches} from '@/lib/reading-language';
 import {readPartialString} from '@/lib/partial-json-string';
 import type {AICompletionStreamChunk} from '@/types/ai';
@@ -65,8 +65,12 @@ export async function* streamReadingAnswer(scope:{workspaceId:string;userId:stri
     for await(const chunk of boundedReadingChunks(config.provider.stream!(readingCompletionRequest(input,config,budget.signal,attempt>0)),budget.signal)){
      budget.signal.throwIfAborted();raw+=chunk.content;if(raw.length>128*1024)throw new AIStreamError('TOO_LARGE','');
      if(input.mode==='quiz')continue; // Answers must not leak in a partial free-form intro.
-     if(isThreeLineChineseWordLookup(input)&&!isLegacyWordJson(raw)){
-      const visible=contextualWordPrefix(raw,input);
+     if(isBilingualChineseWordLookup(input)){
+      const legacy=isLegacyWordJson(raw);
+      const draft=legacy?readPartialString(raw,'answer'):raw;
+      if(draft===lastCheckedDraft)continue;
+      lastCheckedDraft=draft;
+      const visible=contextualWordPrefix(draft,input,false,legacy);
       if(visible.startsWith(displayed)&&visible.length>displayed.length){yield {type:'delta',text:visible.slice(displayed.length)};displayed=visible;}
       continue;
      }
@@ -86,7 +90,7 @@ export async function* streamReadingAnswer(scope:{workspaceId:string;userId:stri
     budget.signal.throwIfAborted();
     try{
      const value={...parseGroundedAnswer(raw,input),provider:config.providerKey,model:config.model};
-     if(isThreeLineChineseWordLookup(input)&&!isLegacyWordJson(raw)&&!value.answer.startsWith(displayed))
+     if(isBilingualChineseWordLookup(input)&&!value.answer.startsWith(displayed))
       throw new AIStreamError('INVALID_OUTPUT','');
      storeReadingAnswer(key,value,config);yield {type:'complete',value};return;
     }catch(error){
