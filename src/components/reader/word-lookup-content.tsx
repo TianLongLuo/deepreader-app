@@ -1,11 +1,12 @@
 'use client';
 import {useEffect,useMemo,useState,type MouseEvent} from 'react';
-import {prepareReaderWordRequest} from '@/lib/compact-lookup-request';
+import {isThreeLineChineseWordLookup,prepareReaderWordRequest} from '@/lib/compact-lookup-request';
 import {wordSpans} from '@/components/study/word-display';
 import {resolveWordParts} from '@/lib/word-parts/resolve';
 import {hasSemanticCue} from '@/lib/word-parts/display';
 import type {WordPartsGuide} from '@/lib/word-parts/types';
 import WordPartsNote from './word-parts-note';
+import ContextualWordExplanation from './contextual-word-explanation';
 import DictionaryDisclosure from './dictionary-disclosure';
 import DictionaryFormNote from './dictionary-form-note';
 import DictionaryMeanings from './dictionary-meanings';
@@ -70,6 +71,7 @@ export default function WordLookupContent({dictionaryCache,userId,workspaceId,do
   catch{message='收藏失败，请重试。';}
   setSaveStatus(current=>current===pending?{...pending,saving:false,notice:message}:current);
  }
+ const explanation=answer?.answer||draft,layered=isThreeLineChineseWordLookup(contextRequest);
  if(!word)return <p className="p-5 text-sm text-muted-foreground">点击正文中的单词，查看语境释义。</p>;
  function playWord(event:MouseEvent<HTMLButtonElement>){
   event.stopPropagation();
@@ -100,7 +102,7 @@ export default function WordLookupContent({dictionaryCache,userId,workspaceId,do
      </>}
    </section>
   </DictionaryDisclosure>
-  <section aria-label="语境解析" className="mt-3 border-t border-border py-3"><h3 className="mb-2 text-xs font-medium text-muted-foreground">在这句话中</h3>{(answer?.answer||draft)&&<FormattedText text={answer?.answer||draft}/>} {contextBusy&&<p role="status" className="text-xs text-muted-foreground">正在结合上下文理解…</p>}{contextError&&<div role="alert" className="mt-2 text-sm">{contextError}<a className="ml-1 text-primary" href="/settings/ai">查看设置</a><button className="ml-2 text-primary" onClick={()=>setContextRetry(n=>n+1)}>重试</button></div>}</section>
+  <section aria-label="语境解析" className="mt-3 border-t border-border py-3"><h3 className="mb-2 text-xs font-medium text-muted-foreground">在这句话中</h3>{explanation&&(layered?<ContextualWordExplanation text={explanation}/>:<FormattedText text={explanation}/>)} {contextBusy&&(!layered||!explanation)&&<p role="status" className="text-xs text-muted-foreground">正在结合上下文理解…</p>}{contextError&&<div role="alert" className="mt-2 text-sm">{contextError}<a className="ml-1 text-primary" href="/settings/ai">查看设置</a><button className="ml-2 text-primary" onClick={()=>setContextRetry(n=>n+1)}>重试</button></div>}</section>
   <details className="mt-3 text-sm"><summary className="cursor-pointer text-muted-foreground">查看原文</summary><blockquote className="mt-2 border-l-2 border-primary/30 pl-3 leading-6 text-muted-foreground [overflow-wrap:anywhere]">{excerpt}</blockquote></details>
   <details className="mt-4 border-t border-border pt-3"><summary className="cursor-pointer text-xs text-muted-foreground">进一步理解</summary><div className="my-3 flex flex-wrap gap-2">{['例句','常见搭配','词根与词源','近义词辨析'].map(topic=><button key={topic} className="native-action" disabled={extraBusy} onClick={()=>void expand(topic)}>{topic==='词根与词源'?'向 AI 问词源':topic}</button>)}</div>{(extraAnswer?.answer||extraDraft)&&<FormattedText text={extraAnswer?.answer||extraDraft}/>} {extraBusy&&<p role="status" className="text-xs text-muted-foreground">正在解析…</p>}{extraError&&<p role="alert" className="text-xs text-muted-foreground">{extraError}</p>}</details>
   {dictionary?.sourceUrl&&<p className="mt-4 text-xs text-muted-foreground"><a href={dictionary.sourceUrl} target="_blank" rel="noreferrer" className="hover:underline">{dictionary.source||'词典来源'}</a>{dictionary.licenseUrl&&<> · <a href={dictionary.licenseUrl} target="_blank" rel="noreferrer" className="hover:underline">许可</a></>}</p>}

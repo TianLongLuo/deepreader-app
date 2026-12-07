@@ -439,3 +439,28 @@ it('shows all verified alternatives without implying a context choice when evide
  expect(within(section).getByText(/to be \(essentially/)).toBeTruthy();
  expect(within(section).queryByText(/其他可能原形/)).toBeNull();
 });
+
+it('shows the Chinese gloss first, hides split output labels, and adds a quieter tip when it arrives',async()=>{
+ useReaderStore.setState({sourceLanguage:'es',bilingualMode:true});
+ const encoder=new TextEncoder();
+ let controller!:ReadableStreamDefaultController<Uint8Array>;
+ const wire=new ReadableStream<Uint8Array>({start(c){controller=c;}});
+ const event=(payload:object)=>controller.enqueue(encoder.encode(JSON.stringify({requestId:'fixture',...payload})+'\n'));
+ vi.stubGlobal('fetch',async(url:string)=>url.startsWith('/api/dictionary?')
+  ?Response.json({word:'meses',meanings:[]})
+  :new Response(wire,{headers:{'Content-Type':'application/x-ndjson'}}));
+ render(view('meses','Llegó hace unos meses.'));
+ const section=screen.getByRole('region',{name:'语境解析'});
+ const gloss='词义：月，月份';
+ await act(async()=>{event({type:'start',cached:false});event({type:'delta',text:gloss+'\n语'});});
+ const first=await within(section).findByText('月，月份',{exact:true});
+ expect(first.tagName).toBe('STRONG');
+ expect(section.textContent).not.toContain('词义：');
+ expect(within(section).queryByText('语',{exact:true})).toBeNull();
+ const rest='境：说明过去了几个月。\n点拨：hace dos meses 表示两个月前。';
+ await act(async()=>{event({type:'delta',text:rest});event({type:'complete',value:{answer:gloss+'\n语'+rest}});controller.close();});
+ await within(section).findByText('说明过去了几个月。',{exact:true});
+ const tip=within(section).getByText('hace dos meses 表示两个月前。',{exact:true});
+ expect(tip.className).toContain('text-muted-foreground');
+ expect(section.textContent).not.toMatch(/语境：|点拨：/);
+});

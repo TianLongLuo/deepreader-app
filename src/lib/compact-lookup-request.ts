@@ -8,6 +8,10 @@ export function isCompactChineseWordLookup(input:LookupLanguageInput):boolean{
  return input.mode==='word'&&readingExplanationLanguage(input)==='zh';
 }
 
+export function isThreeLineChineseWordLookup(input:LookupLanguageInput):boolean{
+ return input.definitionMode==='bilingual'&&isCompactChineseWordLookup(input);
+}
+
 export function compactChineseWordSource<T extends ContextInput>(input:T):T{
  if(!isCompactChineseWordLookup(input))return input;
  const {text,previousText,nextText,targetOffset}=compactWordLookupContext(input);

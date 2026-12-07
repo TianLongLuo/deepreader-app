@@ -49,6 +49,19 @@ export function selectedLookupOccurrence(source:WordLookupContextInput):number|u
  if(index>=0)return index+1;
 }
 
+/** For the provider only. Keep stored and displayed excerpts unmodified. */
+export function markedLookupSentence(source:WordLookupContextInput):string|undefined{
+ const matches=source.targetWord?matchTargets(source.text,source.targetWord.trim()):[];
+ const focus=matches.find(match=>match.start===source.targetOffset)??(matches.length===1?matches[0]:undefined);
+ if(!focus)return;
+ return oneLookupLine(source.text.slice(0,focus.start))+'<<'+
+  oneLookupLine(source.text.slice(focus.start,focus.end))+'>>'+oneLookupLine(source.text.slice(focus.end));
+}
+
+export function oneLookupLine(text:string):string{
+ return text.replace(/<<|>>/g,match=>match==='<<'?'«':'»').replace(/\s+/gu,' ');
+}
+
 function sentenceSpans(text:string,locale:'en'|'es'):Span[]{
  const s=getSegmenter(locale,'sentence');
  const segments=s?s.segment(text):

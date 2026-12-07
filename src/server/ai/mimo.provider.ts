@@ -15,7 +15,7 @@ export class MimoProvider implements AIProviderInterface {
   private config: MimoConfig;
   constructor(config: MimoConfig) { this.config = { ...config, baseUrl: validateMimoBaseUrl(config.baseUrl) }; }
   private payload(request: AICompletionRequest, stream: boolean) {
-    const wantsJson = /json/i.test(request.systemPrompt + request.userPrompt);
+    const wantsJson = request.responseFormat!=='text'&&/json/i.test(request.systemPrompt + request.userPrompt);
     return {
       model: this.config.model,
       messages: [{role:'system',content:request.systemPrompt},{role:'user',content:request.userPrompt}],

@@ -4,6 +4,7 @@ import {
   AICompletionResponse,
   AICompletionStreamChunk,
 } from '@/types/ai';
+import { AIStreamError } from '@/lib/ai-stream';
 import { createChildLogger } from '@/lib/logger';
 import { abortableDelay, awaitWithSignal } from '@/server/reading-assistant/cancellation';
 
@@ -153,7 +154,7 @@ export class GeminiProvider implements AIProviderInterface {
             temperature: request.temperature ?? this.config.temperature,
             topP: request.topP ?? this.config.topP,
             maxOutputTokens,
-            responseMimeType: 'application/json',
+            responseMimeType: request.responseFormat==='text'?'text/plain':'application/json',
             thinkingConfig: this.config.model.includes('gemini-3')
               ? { thinkingLevel: 'minimal' }
               : { thinkingBudget: 0 },
@@ -186,8 +187,9 @@ export class GeminiProvider implements AIProviderInterface {
         );
       }
 
+      if(request.responseFormat==='text'&&data.candidates?.[0]?.finishReason==='MAX_TOKENS')throw new AIStreamError('INVALID_OUTPUT','释义未生成完整，请重试');
       const text = data.candidates?.[0]?.content?.parts
-        ?.map((part: { text?: string }) => part.text || '')
+        ?.map((part: { text?: string; thought?: boolean }) => request.responseFormat==='text'&&part.thought?'':part.text||'')
         .join('')
         .trim();
 
@@ -263,7 +265,7 @@ export class GeminiProvider implements AIProviderInterface {
             temperature: request.temperature ?? this.config.temperature,
             topP: request.topP ?? this.config.topP,
             maxOutputTokens,
-            responseMimeType: 'application/json',
+            responseMimeType: request.responseFormat==='text'?'text/plain':'application/json',
             thinkingConfig: this.config.model.includes('gemini-3')
               ? { thinkingLevel: 'minimal' }
               : { thinkingBudget: 0 },
@@ -319,8 +321,9 @@ export class GeminiProvider implements AIProviderInterface {
             continue;
           }
 
+          if(request.responseFormat==='text'&&data.candidates?.[0]?.finishReason==='MAX_TOKENS')throw new AIStreamError('INVALID_OUTPUT','释义未生成完整，请重试');
           const content = data.candidates?.[0]?.content?.parts
-            ?.map((part: { text?: string }) => part.text || '')
+            ?.map((part: { text?: string; thought?: boolean }) => request.responseFormat==='text'&&part.thought?'':part.text||'')
             .join('');
 
           if (content) {

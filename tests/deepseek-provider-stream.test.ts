@@ -102,3 +102,20 @@ it.each([-1, Number.NaN])('still makes a request with an invalid historical retr
   expect((await iterator.next()).done).toBe(true);
   expect(upstream).toHaveBeenCalledOnce();
 });
+
+it('requests streamed plain text even when the clicked sentence itself says JSON', async () => {
+  upstream.mockResolvedValueOnce(sse(delta('词义：数据格式') + 'data: [DONE]\n\n'));
+  const provider=new DeepSeekProvider(config);
+  for await (const _ of provider.stream({...request,userPrompt:'Sentence: Parse <<JSON>>.',responseFormat:'text',maxTokens:400,temperature:0.3})) void _;
+  const payload=JSON.parse(String(upstream.mock.calls[0][1]?.body));
+  expect(payload).toMatchObject({stream:true,max_tokens:400,temperature:0.3,thinking:{type:'disabled'}});
+  expect(payload).not.toHaveProperty('response_format');
+});
+
+it('reports a token-truncated plain-text stream instead of signaling a clean end', async () => {
+  const finish='data: '+JSON.stringify({choices:[{delta:{},finish_reason:'length'}]})+'\n\n';
+  upstream.mockResolvedValueOnce(sse(delta('词义：河岸')+finish+'data: [DONE]\n\n'));
+  const iterator=new DeepSeekProvider(config).stream({...request,responseFormat:'text'})[Symbol.asyncIterator]();
+  expect(await iterator.next()).toMatchObject({value:{content:'词义：河岸'}});
+  await expect(iterator.next()).rejects.toMatchObject({code:'INVALID_OUTPUT'});
+});

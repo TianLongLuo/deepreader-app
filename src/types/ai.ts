@@ -6,6 +6,7 @@ export type AIProviderConfig = {
   temperature: number;
   maxTokens: number;
   topP?: number;
+  responseFormat?: 'text';
   timeoutMs: number;
   retryCount: number;
   saveRawPrompt?: boolean;
@@ -100,6 +101,7 @@ export type AICompletionRequest = {
   maxTokens?: number;
   temperature?: number;
   topP?: number;
+  responseFormat?: 'text';
 };
 export type AICompletionResponse = {
   content: string;

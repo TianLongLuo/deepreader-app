@@ -13,14 +13,15 @@ import type {ResolvedAIConfig} from '../../src/server/ai/config-resolver';
 import type * as LookupService from '../../src/server/reading-assistant/service';
 import type * as StreamService from '../../src/server/reading-assistant/stream-service';
 import type {AICompletionRequest} from '../../src/types/ai';
+import {readContextualWordLines} from '../../src/lib/contextual-word-lines';
 
-const baseline='a389fc272053958020f1018ecb530763a5eb8fc4';
+const baseline='eb3728ea903d481ce91cdceaf963d0c4f47a2c2c';
 const maxCalls=8;
 type Version='before'|'after';
 type Pipeline={make:typeof LookupService.readingCompletionRequest;run:typeof StreamService.streamReadingAnswer;parse:typeof LookupService.readingRequestSchema.parse};
 type Input=LookupService.ReadingRequest;
 type Sample={id:string;input:Input;fixtureAnswer:string;sense:RegExp;order:Version[]};
-type Timing={version:Version;sample:string;source:'en'|'es';firstVisibleMs:number|null;firstProviderChunkMs:number|null;finishedMs:number|null;providerCalls:number;systemBytes:number|null;userBytes:number|null;tokenCap:number|null;answerChars:number|null;senseOk:boolean;status:'ok'|'failed'|'timeout'|'retry-limited'};
+type Timing={version:Version;sample:string;source:'en'|'es';firstVisibleMs:number|null;firstProviderChunkMs:number|null;finishedMs:number|null;providerCalls:number;systemBytes:number|null;userBytes:number|null;tokenCap:number|null;answerChars:number|null;sections:number|null;senseOk:boolean;status:'ok'|'failed'|'timeout'|'retry-limited'};
 
 const input=(sourceLanguage:'en'|'es',targetWord:string,text:string,previousText:string,nextText:string):Input=>({
  documentId:'synthetic-latency-probe',mode:'word',level:'intermediate',language:'Chinese',definitionMode:'bilingual',sourceLanguage,targetWord,text,previousText,nextText,
@@ -76,7 +77,7 @@ async function run(sample:Sample,version:Version,pipeline:Pipeline,config:Resolv
  const providerStream=config.provider.stream;
  if(!providerStream)throw new Error('Configured provider has no native streaming');
  const result:Timing={sample:sample.id,source:sample.input.sourceLanguage,version,firstVisibleMs:null,finishedMs:null,firstProviderChunkMs:null,
-  providerCalls:0,systemBytes:null,userBytes:null,tokenCap:null,answerChars:null,senseOk:false,status:'failed'};
+  providerCalls:0,systemBytes:null,userBytes:null,tokenCap:null,answerChars:null,sections:null,senseOk:false,status:'failed'};
  const perTrial=AbortSignal.timeout(25_000),input=pipeline.parse(sample.input);
  const started=performance.now();
  let retryLimited=false;
@@ -106,8 +107,10 @@ async function run(sample:Sample,version:Version,pipeline:Pipeline,config:Resolv
     result.finishedMs=ms(performance.now()-started);
     result.firstVisibleMs??=result.finishedMs;
     const answer=event.value.answer;
-    result.answerChars=Array.from(answer).length;
-    result.senseOk=sample.sense.test(answer);
+    const sections=version==='after'?readContextualWordLines(answer):[];
+    result.answerChars=Array.from(sections.length?sections.map(row=>row.body).join(''):answer).length;
+    result.sections=version==='after'?sections.length:null;
+    result.senseOk=sample.sense.test(version==='after'?(sections[0]?.body??answer.split(/\r?\n/,1)[0]):answer);
     result.status='ok';
     break;
    }
@@ -129,9 +132,13 @@ function paired(results:Timing[]){
   const after=results.find(x=>x.sample===sample.id&&x.version==='after');
   return {before,after};
  }).filter((p):p is {before:Timing;after:Timing}=>p.before?.status==='ok'&&p.after?.status==='ok');
+ const metrics=(version:Version)=>({
+  firstVisibleMs:median(pairs.map(p=>p[version].firstVisibleMs!)),
+  finishedMs:median(pairs.map(p=>p[version].finishedMs!)),
+  answerChars:median(pairs.map(p=>p[version].answerChars!)),
+ });
  return {pairedCases:pairs.length,bothSensesCorrect:pairs.filter(p=>p.before.senseOk&&p.after.senseOk).length,
-  before:{firstVisibleMs:median(pairs.map(p=>p.before.firstVisibleMs!)),finishedMs:median(pairs.map(p=>p.before.finishedMs!))},
-  after:{firstVisibleMs:median(pairs.map(p=>p.after.firstVisibleMs!)),finishedMs:median(pairs.map(p=>p.after.finishedMs!))}};
+  afterThreeSections:pairs.filter(p=>p.after.sections===3).length,before:metrics('before'),after:metrics('after')};
 }
 
 async function main(){
@@ -158,16 +165,22 @@ async function main(){
    saveRawPrompt:false,saveRawResponse:false,saveRequestInput:false,cacheEnabled:false,provider:{
     async complete(){throw new Error('Synthetic self-check requires streaming');},
     async *stream(request){
-     const input=JSON.parse(request.userPrompt) as {targetWord:string};
-     const sample=samples.find(s=>s.input.targetWord===input.targetWord);assert.ok(sample);
-     const text=JSON.stringify({answer:sample.fixtureAnswer});
-     yield {content:text.slice(0,15)};await pause(5);yield {content:text.slice(15)};
+     const plain=request.responseFormat==='text';
+     const target=plain?/<<(.+?)>>/.exec(request.userPrompt)?.[1]:JSON.parse(request.userPrompt).targetWord;
+     const sample=samples.find(s=>s.input.targetWord===target);assert.ok(sample);
+     const text=plain?'词义：'+sample.fixtureAnswer+'\n语境：这个含义由前后的搭配决定。\n点拨：读到多义词时，先看它紧邻的词。'
+      :JSON.stringify({answer:sample.fixtureAnswer});
+     const split=plain?text.indexOf('\n'):15;
+     yield {content:text.slice(0,split)};await pause(5);yield {content:text.slice(split)};
     }}};
   await collect(config);
   for(const row of results){
-   assert.equal(row.status,'ok');assert.equal(row.senseOk,true);assert.equal(row.tokenCap,row.version==='before'?600:120);assert.equal(row.providerCalls,0);
+   assert.equal(row.status,'ok');assert.equal(row.senseOk,true);assert.equal(row.tokenCap,row.version==='before'?120:400);assert.equal(row.providerCalls,0);
    assert.ok(row.firstVisibleMs!==null&&row.finishedMs!==null&&row.finishedMs>=row.firstVisibleMs);
-   if(row.version==='after')assert.ok(row.userBytes!<results.find(p=>p.version==='before'&&p.sample===row.sample)!.userBytes!);
+   if(row.version==='after'){
+    assert.equal(row.sections,3);
+    assert.ok(row.userBytes!<results.find(p=>p.version==='before'&&p.sample===row.sample)!.userBytes!);
+   }
   }
   console.log(JSON.stringify({mode:'fixture-only',baseline:baseline.slice(0,7),providerCalls:0,completed:results.length,results}));
   return;
@@ -189,7 +202,7 @@ async function main(){
   const config=await aiConfigResolver.resolve(admin.workspaceMembers[0].workspaceId,email);
   for(const sample of samples){
    const old=before.make(before.parse(sample.input),config),updated=after.make(after.parse(sample.input),config);
-   if(updated.userPrompt.length>=old.userPrompt.length||updated.maxTokens!==Math.min(120,config.maxTokens)||old.maxTokens!==Math.min(600,config.maxTokens))
+   if(updated.userPrompt.length>=old.userPrompt.length||updated.maxTokens!==Math.min(400,config.maxTokens)||old.maxTokens!==Math.min(120,config.maxTokens))
     throw Error('Unexpected before/after lookup payloads');
   }
   await collect(config);

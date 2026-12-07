@@ -47,13 +47,13 @@ const pdfBytes=pdf(),readingStates=new Map();let fault='';
 const stats={meaning:[],flips:[],dictionary:0,pos:0,explain:0,writes:[],reading:0,canceled:0,active:0,maxActive:0,invalid:0};
 const json=(res,value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-async function ndjson(res,value,units=[],answer=''){
+async function ndjson(res,value,units=[],answer='',firstBreak){
  if(stats.active>=2){res.setHeader('Retry-After','1');return json(res,{error:'RATE_LIMITED'},429);}
  const requestId=randomUUID();res.writeHead(200,{'Content-Type':'application/x-ndjson','Cache-Control':'private, no-store, no-transform','X-Accel-Buffering':'no'});
  let completed=false,released=false;const release=()=>{if(!released){released=true;stats.active--;}};stats.active++;stats.maxActive=Math.max(stats.maxActive,stats.active);res.once('close',()=>{release();if(!completed)stats.canceled++;});
  const emit=event=>{if(!res.destroyed)res.write(JSON.stringify({requestId,...event})+'\n');};emit({type:'start',cached:false});
  for(const [index,prefix] of units.entries()){await delay(90);emit({type:'unit',index:prefix.groups.length-1,value:prefix});}
- if(answer){await delay(90);emit({type:'delta',text:answer.slice(0,Math.floor(answer.length/2))});await delay(600);emit({type:'delta',text:answer.slice(Math.floor(answer.length/2))});}
+ if(answer){const split=firstBreak??Math.floor(answer.length/2);await delay(90);emit({type:'delta',text:answer.slice(0,split)});await delay(firstBreak===undefined?600:1300);emit({type:'delta',text:answer.slice(split)});}
  await delay(90);if(!res.destroyed){completed=true;release();emit({type:'complete',value});res.end();}
 }
 const server=http.createServer(async(req,res)=>{
@@ -62,7 +62,7 @@ const server=http.createServer(async(req,res)=>{
   if(pathname==='/__qa_reset'){readingStates.clear();fault='';return json(res,{ok:true});}
   if(pathname==='/__qa_stats')return json(res,stats);
   if(pathname==='/__qa_fault'){let body='';for await(const chunk of req)body+=chunk;fault=JSON.parse(body).fault;return json(res,{ok:true});}
-  if(pathname==='/fixture.js'||pathname==='/fixture.css'){res.writeHead(200,{'Content-Type':pathname.endsWith('.js')?'application/javascript':'text/css'});return res.end(await fs.readFile(path.join(output,path.basename(pathname))));}
+  if(pathname==='/fixture.js'||pathname==='/fixture.css'){res.writeHead(200,{'Content-Type':pathname.endsWith('.js')?'application/javascript; charset=utf-8':'text/css; charset=utf-8'});return res.end(await fs.readFile(path.join(output,path.basename(pathname))));}
   if(pathname.startsWith('/pdfjs/')){const file=path.resolve(root,'public','.'+pathname);if(!file.startsWith(path.join(root,'public/pdfjs/')))return json(res,{},404);res.writeHead(200,{'Content-Type':file.endsWith('.mjs')?'application/javascript':'application/octet-stream'});return res.end(await fs.readFile(file));}
   if(pathname.endsWith('/raw')){const isPdf=pathname.includes('fixture-pdf');res.writeHead(200,{'Content-Type':isPdf?'application/pdf':'application/epub+zip'});return res.end(isPdf?pdfBytes:(pathname.includes('-fixed-cover-')?epubFixedCover:pathname.includes('-cover-')?epubCover:pathname.includes('-fixed-')?epubFixed:pathname.includes('-es')?epubEs:epubEn));}
   if(pathname.endsWith('/text'))return json(res,{pageCount:3,paragraphs:paragraphs.map((text,i)=>({id:'p'+i,orderIndex:i,pageNumber:Math.floor(i/14)+1,text}))});
@@ -82,10 +82,17 @@ const server=http.createServer(async(req,res)=>{
    const verbs=[...text.matchAll(/\b(waited|arrived|remains|is)\b/g)].map(m=>({start:m.index,end:m.index+m[0].length,text:m[0]}));
    const value={text,groups,verbs};stats.meaning.push({length:text.length,text});return ndjson(res,value,groups.map((_,i)=>({text,groups:groups.slice(0,i+1),verbs:verbs.filter(v=>v.end<=groups[i].end)})));
   }
+  if(pathname==='/api/reading-assistant'&&input.mode==='word'&&input.documentId?.includes('compact-lookup')){
+   stats.reading++;
+   const answer=input.definitionMode!=='bilingual'?'A fish.':input.sourceLanguage==='es'
+    ?'词义：月，月份（mes 的复数）\n语境：与 hace unos seis 搭配，说的是大约六个月之前发生的事。\n点拨：hace 加时间表示距今多久，也可以说 hace dos días，意思是两天前。'
+    :'词义：鲈鱼\n语境：caught a bass 指钓到一条鱼，不是句首那个修饰 player 的 bass。\n点拨：表示乐器或低音的 bass 读法不同，查词时可以先看它搭配的动词。';
+   return ndjson(res,{answer,citations:[],provider:'fixture',model:'fixture'},[],answer,input.definitionMode==='bilingual'?answer.indexOf('\n'):undefined);
+  }
   if(pathname==='/api/reading-assistant'){stats.reading++;return ndjson(res,{answer:'Fixture contextual meaning.',citations:[],provider:'fixture',model:'fixture'},[],'Fixture contextual meaning.');}
   if(pathname==='/api/explain-text'||pathname.endsWith('/explain')){stats.explain++;return ndjson(res,{id:'explain-fixture',status:'COMPLETED',cached:false,output:{paragraph_summary:'Fixture paragraph.',plain_meaning:'A local UI test.',sentence_breakdown:[],sentence_roles:[],vocabulary_notes:[],grammar_notes:[],logic_flow:[],who_did_what:[]}},[],'{"paragraph_summary":"Fixture paragraph.","plain_meaning":"A local UI test."}');}
   if(pathname.startsWith('/api/'))return json(res,{},404);
-  res.writeHead(200,{'Content-Type':'text/html'});res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"></head><body><div id="root"></div><script src="/fixture.js"></script></body></html>');
+  res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"></head><body><div id="root"></div><script src="/fixture.js"></script></body></html>');
  }catch{stats.invalid++;if(!res.headersSent)json(res,{error:'Local fixture request failed'},500);else res.destroy();}
 });
 server.listen(port,'127.0.0.1',()=>console.log(`Isolated reader fixture: http://127.0.0.1:${port} (real components, mock API; not model acceptance)`));

@@ -4,6 +4,7 @@ import {
   AICompletionResponse,
   AICompletionStreamChunk,
 } from '@/types/ai';
+import { AIStreamError } from '@/lib/ai-stream';
 import { createChildLogger } from '@/lib/logger';
 import { abortableDelay } from '@/server/reading-assistant/cancellation';
 import {
@@ -233,7 +234,7 @@ export class DeepSeekProvider implements AIProviderInterface {
       }
 
       let data: {
-        choices?: { message?: { content?: unknown } }[];
+        choices?: { message?: { content?: unknown }; finish_reason?: string }[];
         model?: string;
         usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
       } | null;
@@ -247,6 +248,7 @@ export class DeepSeekProvider implements AIProviderInterface {
         throw new Error('DeepSeek API returned no choices');
       }
 
+      if(request.responseFormat==='text'&&data.choices[0]?.finish_reason==='length')throw new AIStreamError('INVALID_OUTPUT','释义未生成完整，请重试');
       const content = data.choices[0]?.message?.content;
       if (typeof content !== 'string' || !content.trim()) {
         throw new Error('DeepSeek API returned empty content');
@@ -330,6 +332,7 @@ export class DeepSeekProvider implements AIProviderInterface {
           }
 
           if (data?.error) throw new Error('DeepSeek reported an upstream stream error');
+          if(request.responseFormat==='text'&&data?.choices?.[0]?.finish_reason==='length')throw new AIStreamError('INVALID_OUTPUT','释义未生成完整，请重试');
           const content = data?.choices?.[0]?.delta?.content;
           if (typeof content === 'string' && content) yield { content };
         }
@@ -346,8 +349,8 @@ export class DeepSeekProvider implements AIProviderInterface {
 
   private buildPayload(request: AICompletionRequest, stream: boolean) {
     const wantsJson =
-      request.systemPrompt.toLowerCase().includes('json') ||
-      request.userPrompt.toLowerCase().includes('json');
+      request.responseFormat!=='text'&&(request.systemPrompt.toLowerCase().includes('json') ||
+      request.userPrompt.toLowerCase().includes('json'));
 
     const reasoningEffort = resolveDeepSeekReasoningEffort(this.config.model);
 

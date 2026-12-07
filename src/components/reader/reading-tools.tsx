@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
+import ContextualWordExplanation from "./contextual-word-explanation";
 import DictionaryFormNote from "./dictionary-form-note";
 import DictionaryMeanings from "./dictionary-meanings";
 import { useLookupPronunciation } from "./use-lookup-pronunciation";
@@ -493,16 +494,15 @@ export default function ReadingTools({
                 </form>
                 <button type="button" className={button} disabled={!word.trim()} onClick={()=>void playWord(word.trim(),sourceLanguage,dictionary?.audioUrl)}>朗读单词</button>
                 {voiceNotice&&<p role="status" className="text-xs text-muted-foreground">{voiceNotice}</p>}
-                {!wordAnswer&&wordDraft&&<div className="rounded-xl bg-card p-4"><p className="whitespace-pre-wrap text-sm leading-7">{wordDraft}</p><p role="status" className="mt-2 text-xs text-muted-foreground">{busy?"正在生成…":"已显示内容尚未校验"}</p></div>}
+                {!wordAnswer&&wordDraft&&<div className="rounded-xl bg-card p-4">{bilingualMode?<ContextualWordExplanation text={wordDraft}/>:<p className="whitespace-pre-wrap text-sm leading-7">{wordDraft}</p>}<p role="status" className="mt-2 text-xs text-muted-foreground">{busy?"正在生成…":"已显示内容尚未校验"}</p></div>}
                 {wordAnswer && (
                   <div className="rounded-xl bg-card p-4">
                     <p className="text-xs text-primary">
                       AI 生成 · {wordAnswer.word} · 结合所选原文
                     </p>
                     {(wordAnswer.answer.provider || wordAnswer.answer.model) && <p className="mt-2 text-xs text-primary">本次模型：{wordAnswer.answer.provider || "未知服务"} · {wordAnswer.answer.model || "未知模型"}</p>}
-                    <p className="mt-2 whitespace-pre-wrap text-sm leading-7">
-                      {wordAnswer.answer.answer}
-                    </p>
+                    {bilingualMode?<div className="mt-2"><ContextualWordExplanation text={wordAnswer.answer.answer}/></div>:
+                     <p className="mt-2 whitespace-pre-wrap text-sm leading-7">{wordAnswer.answer.answer}</p>}
                   </div>
                 )}
                 {dictionary && (
