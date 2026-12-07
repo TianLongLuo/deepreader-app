@@ -2,8 +2,10 @@
  * events). The wheel API doesn't expose finger release or a standard momentum phase. */
 type Direction=-1|1;
 type Binding=Document|HTMLElement;
-type Burst={last:number;native:boolean;turned:boolean;x:number;y:number;absX:number;absY:number};
+type Burst={last:number;native:boolean;turned:'x'|'y'|null;turnedAt:number;tail:number;restartUntil:number;x:number;y:number;absX:number;absY:number};
 const pause=240;
+const horizontalThreshold=48,verticalThreshold=70,dominance=1.5;
+const tailSpeed=8,shortPause=72,restartWindow=140,restartImpulse=16;
 const editable='input,textarea,select,[contenteditable]:not([contenteditable="false"]),[data-reader-native-scroll]';
 
 function ownsNestedScroll(target:Element|null,root:Binding,x:number,y:number){
@@ -42,8 +44,17 @@ export function createBookWheelInput({enabled,onTurn,clock=generationTime}:{
       const x=e.deltaX*(mode===1?16:mode===2?Math.max(1,win?.innerWidth??800):1);
       const y=e.deltaY*(mode===1?16:mode===2?Math.max(1,win?.innerHeight??600):1);
       if(!Number.isFinite(x)||!Number.isFinite(y)||(!x&&!y))return;
-      const time=clock(e,doc),fresh=!burst||time-burst.last>pause;
-      if(fresh)burst={last:time,native:!e.cancelable,turned:false,x:0,y:0,absX:0,absY:0};
+      const time=clock(e,doc),absX=Math.abs(x),absY=Math.abs(y);
+      let fresh=!burst||time-burst.last>pause;
+      if(!fresh&&burst?.turned==='x'&&!burst.native&&mode===0){
+        // Do not drain a second deliberate swipe just because a previous one
+        // ended recently. Require a decayed tail, then both a quiet interval
+        // and a renewed, predominantly horizontal impulse. The short window
+        // lets the new swipe start with tiny deltas without extending momentum.
+        if(burst.tail>=2&&time-burst.last>=shortPause&&time-burst.turnedAt>=120)burst.restartUntil=time+restartWindow;
+        fresh=time<=burst.restartUntil&&absX>=restartImpulse&&absX>=absY*dominance;
+      }
+      if(fresh)burst={last:time,native:!e.cancelable,turned:null,turnedAt:0,tail:0,restartUntil:-Infinity,x:0,y:0,absX:0,absY:0};
       const gesture=burst!;gesture.last=Math.max(gesture.last,time);
       const target=(e.target as Node|null)?.nodeType===1?e.target as Element:null;
       const selection=doc.getSelection();
@@ -53,11 +64,14 @@ export function createBookWheelInput({enabled,onTurn,clock=generationTime}:{
       // Cancel from the first fractional delta, before it can scroll the columns
       // or start browser back/forward. Momentum remains owned even after a turn.
       if(e.cancelable)e.preventDefault();
-      if(gesture.turned)return;
-      gesture.x+=x;gesture.y+=y;gesture.absX+=Math.abs(x);gesture.absY+=Math.abs(y);
-      const distance=gesture.absX>=gesture.absY*1.5&&Math.abs(gesture.x)>=48?gesture.x:
-        gesture.absY>=gesture.absX*1.5&&Math.abs(gesture.y)>=70?gesture.y:0;
-      if(distance){gesture.turned=true;onTurn(distance>0?1:-1);}
+      if(gesture.turned){
+        gesture.tail=Math.max(absX,absY)<=tailSpeed?Math.min(2,gesture.tail+1):0;
+        return;
+      }
+      gesture.x+=x;gesture.y+=y;gesture.absX+=absX;gesture.absY+=absY;
+      const axis=gesture.absX>=gesture.absY*dominance&&Math.abs(gesture.x)>=horizontalThreshold?'x':
+        gesture.absY>=gesture.absX*dominance&&Math.abs(gesture.y)>=verticalThreshold?'y':null;
+      if(axis){gesture.turned=axis;gesture.turnedAt=time;onTurn(gesture[axis]>0?1:-1);}
     };
     scope.addEventListener('wheel',wheel as EventListener,{capture:true,passive:false});
     return ()=>{scope.removeEventListener('wheel',wheel as EventListener,true);guard.remove();};

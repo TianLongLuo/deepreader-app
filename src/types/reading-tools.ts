@@ -35,6 +35,12 @@ export type WordFormationEvidence =
   | { word: string; kind: 'derivation'; base: string; affix: string; type: 'prefix' | 'suffix' }
   | { word: string; kind: 'inflection'; base: string; form: 'plural' | 'past' | 'pastParticiple' | 'pastBoth' | 'ing' | 'thirdPerson' };
 
+export type DictionaryMeaning = {
+  partOfSpeech: string;
+  definitions: { definition: string; example?: string }[];
+  /** A separate, attested reading of a surface form with several lemmas. */
+  form?: {lemma: string; label: string; source?: DictionarySource};
+};
 export type Dictionary = {
   /** Verified lemma used to resolve the definition. The word and IPA remain the clicked form. */
   definitionLemma?: string;
@@ -55,8 +61,5 @@ export type Dictionary = {
   licenseUrl?: string;
   attribution?: string;
   definitionLanguage?: string;
-  meanings: {
-    partOfSpeech: string;
-    definitions: { definition: string; example?: string }[];
-  }[];
+  meanings: DictionaryMeaning[];
 };

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
 import DictionaryFormNote from "./dictionary-form-note";
+import DictionaryMeanings from "./dictionary-meanings";
 import { useLookupPronunciation } from "./use-lookup-pronunciation";
 import {requestReadingAnswer} from '@/lib/reading-stream-session';
 import type {ReadingRequest} from '@/server/reading-assistant/service';
@@ -511,7 +512,9 @@ export default function ReadingTools({
                     </h3>
                     <p className="text-xs text-primary">词典 · {sourceLanguage === "es" ? "西班牙语词条" : "英语词条"}{dictionary.definitionLanguage === "zh" ? " · 中文释义" : " · 英文释义"}</p>
                     {dictionary.audioUrl && <audio controls src={dictionary.audioUrl} className="max-w-full"/>}
-                    {dictionary.meanings.map((m, i) => (
+                    {dictionary.meanings.length>1&&dictionary.meanings.every(m=>m.form)
+                      ? <DictionaryMeanings entry={dictionary} language={sourceLanguage} context={selection?.contextText} limit={5}/>
+                      : dictionary.meanings.map((m, i) => (
                       <section key={i}>
                         <h4 className="text-sm font-semibold">
                           {m.partOfSpeech}

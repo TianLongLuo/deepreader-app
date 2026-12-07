@@ -39,7 +39,22 @@ export async function runReaderTrackpadQA(page, base='http://127.0.0.1:3018'){
     await gesture(13,12,12);await pause(360);const diagonal=await stats();assert(diagonal.x===boundary.x&&diagonal.cfi===boundary.cfi,'diagonal unexpectedly turned',{diagonal});
     const cdp=await context.newCDPSession(test);await cdp.send('Input.dispatchMouseEvent',{type:'mouseWheel',...pos,deltaX:0,deltaY:90,modifiers:2});await pause(320);await cdp.detach();
     const trace=await test.evaluate(()=>window.wheelTrace);assert(trace.some(e=>e.frame&&e.claimed)&&trace.some(e=>!e.frame&&e.claimed)&&trace.some(e=>e.ctrl&&!e.claimed),'gesture path or pinch ownership incorrect',trace);
-    result.paginated={oneSpread:once.x-first.x,returned:back.x,boundaryStayed:true,diagonalIgnored:true,pinchPassthrough:true};
+    // Put the pointer on the book once. Each swipe has a decaying tail,
+    // with far less than the old 240 ms wait between separate gestures.
+    await test.mouse.move(pos.x,pos.y);
+    async function swipes(direction,count){
+      for(let i=0;i<count;i++){
+        for(const delta of [20,32,45,36,25,17,11,8,5,3,2])await gesture(delta*direction,1,1,16);
+        if(i<count-1)await pause(90);
+      }
+      await pause(430);
+      return stats();
+    }
+    const forward=await swipes(1,3);
+    assert(Math.abs(forward.x-first.x-3*first.step)<4,'three distinct stationary-pointer swipes must turn exactly three spreads',{first,forward});
+    const reverse=await swipes(-1,3);
+    assert(Math.abs(reverse.x-first.x)<4,'three reverse swipes must return without moving the pointer',{first,forward,reverse});
+    result.paginated={oneSpread:once.x-first.x,returned:back.x,consecutiveForward:3,consecutiveReverse:3,boundaryStayed:true,diagonalIgnored:true,pinchPassthrough:true};
     await test.evaluate(()=>localStorage.setItem('deepreader-reading:fixture-reader',JSON.stringify({version:1,preferences:{flow:'vertical',semanticFlip:false,targets:{en:'en',es:'en'}}})));
     await test.reload();await ready();await test.waitForFunction(()=>qa.geometry()?.axis==='vertical',null,{timeout:7000});await resetWheelTrace();const vert=await stats(),vp=await point();
     await test.mouse.move(vp.x,vp.y);await test.mouse.wheel(0,425);

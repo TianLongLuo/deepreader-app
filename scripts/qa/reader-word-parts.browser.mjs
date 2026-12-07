@@ -17,10 +17,11 @@ const shots=process.env.QA_SCREENSHOTS;
 if(shots)await mkdir(shots,{recursive:true});
 const enSample='The storm left devastation in its wake. Our plans changed with the unpredictable weather.';
 const esSample='Hoy tenemos tiempo. Parece imposible volver sin ayuda. Ana desconectó el cable.';
+const ambiguousSample='Llegó hace unos seis meses. Hoy trabaja aquí.';
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--mute-audio']});
 try{
- for(const [width,word] of [[1360,'devastation'],[390,'devastation'],[320,'devastation'],[320,'unpredictable'],[1360,'imposible'],[390,'imposible'],[1360,'tenemos'],[320,'tenemos'],[390,'desconectó']]){
-  const englishGloss=word==='desconectó', spanish=['imposible','tenemos','desconectó'].includes(word), lang=spanish?'es':'en',sample=spanish?esSample:enSample;
+ for(const [width,word] of [[1360,'devastation'],[390,'devastation'],[320,'devastation'],[320,'unpredictable'],[1360,'imposible'],[390,'imposible'],[1360,'tenemos'],[320,'tenemos'],[390,'desconectó'],[1360,'meses'],[320,'meses']]){
+  const englishGloss=word==='desconectó', spanish=['imposible','tenemos','desconectó','meses'].includes(word), lang=spanish?'es':'en',sample=word==='meses'?ambiguousSample:spanish?esSample:enSample;
   const mobile=width<600,viewport={width,height:mobile?760:890};
   const ctx=await browser.newContext({viewport,hasTouch:mobile,isMobile:mobile,reducedMotion:'reduce',deviceScaleFactor:2});
   try{
@@ -38,7 +39,9 @@ try{
      return route.fulfill({json:d});
     }
     if(url.pathname==='/api/reading-assistant'){
-     requests.push('context');const events=[{type:'start',cached:false},{type:'delta',text:answer},{type:'complete',value:{answer,citations:[],provider:'fixture',model:'fixture'}}];
+     requests.push('context');
+     if(word==='meses')return route.fulfill({status:503,json:{error:'Synthetic AI unavailable'}});
+     const events=[{type:'start',cached:false},{type:'delta',text:answer},{type:'complete',value:{answer,citations:[],provider:'fixture',model:'fixture'}}];
      return route.fulfill({contentType:'application/x-ndjson',body:events.map(e=>JSON.stringify({requestId:'synthetic-lookup',...e})).join('\n')+'\n'});
     }
     return route.continue();
@@ -60,6 +63,20 @@ try{
    },word);assert.ok(pt,'Selected synthetic word must be visible');
    await p.mouse.click(pt.x,pt.y); // Word selection is independent of the tap/keyboard disclosure under test.
    const panel=p.locator('[data-study-panel]'),group=panel.getByRole('group',{name:englishGloss?'Word parts':'构词'}),toggle=group.getByRole('button',{expanded:false});
+   if(word==='meses'){
+    const definition=panel.getByRole('region',{name:'词典释义'});
+    await definition.getByText(/月，月份/).waitFor();
+    await panel.getByRole('alert').waitFor();
+    const other=definition.locator('summary').filter({hasText:'其他可能原形（1）'});
+    assert.ok(await definition.getByText('mes',{exact:true}).isVisible());
+    assert.ok(await definition.getByText('复数',{exact:true}).isVisible());
+    assert.equal(await definition.getByText('mesar',{exact:true}).isVisible(),false);
+    if(mobile)await other.tap();else await other.press('Enter');
+    await definition.getByText(/拔，揪/).waitFor();
+    assert.ok(await definition.getByText('mesar',{exact:true}).isVisible());
+    assert.deepEqual([...requests].sort(),['context','dictionary']);assert.deepEqual(errors,[]);
+    console.log(JSON.stringify({viewport:width,word,primary:'mes',secondary:'mesar',worksWithoutAI:true}));continue;
+   }
    await panel.getByText(answer,{exact:true}).waitFor();
    // A pure inflection must not masquerade as derivation or duplicate the
    // dictionary's existing lemma. Check the visible UI, not just the payload.

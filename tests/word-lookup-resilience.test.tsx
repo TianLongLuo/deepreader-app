@@ -395,3 +395,47 @@ it('uses a Spanish guide without duplicating a lemma already printed with its de
  expect(fetcher.mock.calls.some(([url])=>url.includes('language=es')&&url.includes('includeWordPartsOnMiss=1'))).toBe(true);
  expect(screen.getByText(/Wiktionary · 词形记录/).getAttribute('href')).toContain('#Spanish');
 });
+
+it('shows the relevant local meaning first and folds competing Spanish forms without waiting for AI',async()=>{
+ useReaderStore.setState({sourceLanguage:'es',bilingualMode:true});
+ const {lookupReaderDictionary}=await import('@/server/reading-assistant/dictionary');
+ const pending=new Promise<Response>(()=>{});
+ let dictionaryCalls=0,contextCalls=0;
+ vi.stubGlobal('fetch',async(url:string)=>{
+  if(!url.startsWith('/api/dictionary?')){contextCalls++;return pending;}
+  dictionaryCalls++;
+  expect(new URL(url,'http://localhost').searchParams.get('context')).toBeNull();
+  return Response.json(await lookupReaderDictionary('meses',undefined,'es','zh'));
+ });
+ const page=render(view('meses','Llegó hace unos seis meses.'));
+ const section=screen.getByRole('region',{name:'词典释义'});
+ await within(section).findByText(/月，月份/);
+ const other=within(section).getByText('其他可能原形（1）').closest('details')!;
+ expect(other.open).toBe(false);
+ expect(within(section).getByText('复数').closest('p')?.textContent).toContain('mes');
+ expect(within(section).getByText(/月，月份/).closest('details')).not.toBe(other);
+ fireEvent.click(within(section).getByText('其他可能原形（1）'));
+ expect(other.open).toBe(true);
+ expect(within(section).getByText(/拔，揪/)).toBeTruthy();
+
+ // Same dictionary headword, new local context: re-rank cached candidates,
+ // not a response cached for the old sentence.
+ page.rerender(view('meses','No te meses la barba.'));
+ const changed=within(section).getByText('其他可能原形（1）').closest('details')!;
+ expect(changed.open).toBe(false);
+ expect(within(section).getByText(/拔，揪/).closest('details')).not.toBe(changed);
+ expect(within(section).getByText(/月，月份/).closest('details')).toBe(changed);
+ expect(dictionaryCalls).toBe(1);expect(contextCalls).toBe(2);
+});
+
+it('shows all verified alternatives without implying a context choice when evidence is insufficient',async()=>{
+ useReaderStore.setState({sourceLanguage:'es',bilingualMode:false});
+ const {lookupReaderDictionary}=await import('@/server/reading-assistant/dictionary');
+ vi.stubGlobal('fetch',async(url:string)=>url.startsWith('/api/dictionary?')
+  ?Response.json(await lookupReaderDictionary('fui',undefined,'es','en')):failed(503));
+ render(view('fui','Fui.'));
+ const section=screen.getByRole('region',{name:'词典释义'});
+ await within(section).findByText(/to go \(away/);
+ expect(within(section).getByText(/to be \(essentially/)).toBeTruthy();
+ expect(within(section).queryByText(/其他可能原形/)).toBeNull();
+});

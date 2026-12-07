@@ -7,6 +7,7 @@ import type {WordPartsGuide} from '@/lib/word-parts/types';
 import WordPartsNote from './word-parts-note';
 import DictionaryDisclosure from './dictionary-disclosure';
 import DictionaryFormNote from './dictionary-form-note';
+import DictionaryMeanings from './dictionary-meanings';
 import {Star,Volume2} from 'lucide-react';
 import {useReaderStore} from '@/hooks/use-reader-store';
 import {usePopupDictionary} from './use-popup-dictionary';
@@ -93,7 +94,7 @@ export default function WordLookupContent({dictionaryCache,userId,workspaceId,do
      :failure?<p className="text-muted-foreground">{failure.message}{failure.retryable&&<button className="ml-2 text-primary" onClick={retryDictionary}>重试</button>}</p>
      :dictionary?.definitionMissing?<p className="text-muted-foreground">本站词库暂未收录该词的{bilingualMode?'中文':'英文'}释义。</p>
      :dictionary&&<>
-      {dictionary.meanings.map((m,i)=><div key={i} className="mb-2">{dictionary.meanings.length>1&&m.partOfSpeech&&<span className="text-xs text-muted-foreground">{m.partOfSpeech}</span>}{m.definitions.map((d,j)=><p key={j} className="mt-1 leading-6">{d.definition}</p>)}</div>)}
+      <DictionaryMeanings entry={dictionary} language={sourceLanguage} context={context}/>
       <DictionaryFormNote entry={dictionary} language={sourceLanguage}/>
      </>}
    </section>

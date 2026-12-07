@@ -93,3 +93,35 @@ it('uses Spanish evidence in either definition mode without turning conjugation 
   expect(ambiguous.wordParts?.formOf).toBeUndefined();
  }
 });
+
+it.each([['zh','月，月份','拔','复数'],['en','month','pull out','plural']])(
+ 'puts dictionary meanings rather than grammar-only pointers in competing Spanish forms (%s)',
+ async(definitionLanguage,month,verb,formLabel)=>{
+  const res=await reader('meses','es',definitionLanguage as 'zh'|'en');
+  expect(res.status).toBe(200);
+  const data=await res.json();
+  expect(data.word).toBe('meses');
+  expect(data.definitionLemma).toBeUndefined(); // cache is context-neutral; neither lemma overwrites the other.
+  expect(data.meanings).toEqual([
+   expect.objectContaining({partOfSpeech:'noun',form:expect.objectContaining({lemma:'mes',label:formLabel}),
+    definitions:expect.arrayContaining([expect.objectContaining({definition:expect.stringContaining(month)})])}),
+   expect.objectContaining({partOfSpeech:'verb',form:expect.objectContaining({lemma:'mesar'}),
+    definitions:expect.arrayContaining([expect.objectContaining({definition:expect.stringContaining(verb)})])}),
+  ]);
+  expect(data.meanings[1].definitions[0].definition).not.toMatch(/^(?:vt|vr)\.$/);
+ });
+it('uses named dictionary senses for unrelated homographs instead of declaring one lemma',async()=>{
+ const res=await reader('fui','es','en');
+ const data=await res.json();
+ expect(data.definitionLemma).toBeUndefined();
+ expect(data.meanings.map((m:{form:{lemma:string}})=>m.form.lemma)).toEqual(['ir','ser']);
+ expect(data.meanings[1].definitions[0].definition).toContain('to be');
+ expect(JSON.stringify(data.meanings[1].definitions)).not.toContain('organism');
+});
+it('does not modify exact entries for POS and learning consumers',async()=>{
+ const {lookupDictionary}=await import('@/server/reading-assistant/dictionary');
+ const raw=await lookupDictionary('meses',undefined,'es','zh');
+ expect(raw.meanings).toHaveLength(1);
+ expect(raw.meanings[0].definitions[0].definition).toMatch(/複數/);
+ expect(raw.meanings[0]).not.toHaveProperty('form');
+});

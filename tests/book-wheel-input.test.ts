@@ -60,3 +60,51 @@ it('uses event-generation time, not handler delivery delay, to group momentum wh
  };
  try{tick(210,210);tick(258,530);tick(298,846);expect(onTurn.mock.calls).toEqual([[1]]);tick(828,906);expect(onTurn).toHaveBeenCalledTimes(2);}finally{perf.mockRestore();}
 });
+
+it('re-arms after a horizontal gesture decays, then another deliberate swipe at the same pointer position before a long quiet gap',()=>{
+ const f=fixture();
+ const tick=(delay:number,x:number)=>{f.settings.time+=delay;expect(f.send(x,1,{clientX:514,clientY:322})).toBe(true);};
+ for(let spread=0;spread<4;spread++){
+   tick(spread===0?0:94,20);tick(16,32);tick(16,45);
+   for(const x of [36,25,17,11,8,5,3,2])tick(16,x);
+   expect(f.onTurn).toHaveBeenCalledTimes(spread+1);
+ }
+ expect(f.onTurn.mock.calls).toEqual([[1],[1],[1],[1]]);
+});
+
+it('does not re-arm for a short main-thread pause while strong momentum is still in progress',()=>{
+ const f=fixture();f.send(60,0);
+ for(const [delay,x] of [[16,72],[16,59],[16,51],[100,46],[16,40],[16,34],[16,21],[16,11],[16,6],[16,4]]){
+   f.settings.time+=delay;expect(f.send(x,1,{clientX:514,clientY:322})).toBe(true);
+ }
+ expect(f.onTurn.mock.calls).toEqual([[1]]);
+});
+
+it('re-arms intentional reversal after quieting, but not small inertial bounce or a diagonal tail',()=>{
+ const f=fixture();f.send(58,0);
+ for(const x of [55,36,22,16,10,5,2]){f.settings.time+=16;f.send(x,0);}
+ f.settings.time+=84;f.send(-3,1);f.send(8,7);expect(f.onTurn.mock.calls).toEqual([[1]]);
+ f.settings.time+=98;f.send(-28,1);f.settings.time+=16;f.send(-25,1);
+ expect(f.onTurn.mock.calls).toEqual([[1],[-1]]);
+});
+
+it('preserves a fast gentle restart that opens with fractional pixel deltas',()=>{
+ const f=fixture();f.send(64,0);
+ for(const x of [48,35,24,14,9,6,4,2]){f.settings.time+=16;f.send(x,0);}
+ for(const [delay,x] of [[81,2],[16,5],[16,9],[16,17],[16,24],[16,26]]){
+   f.settings.time+=delay;f.send(x,1);
+ }
+ expect(f.onTurn.mock.calls).toEqual([[1],[1]]);
+});
+
+it('keeps the same wheel burst when chapter frames are replaced, then turns from the new frame without any pointer event',()=>{
+ const f=fixture();f.send(60,1,{clientX:514,clientY:322});f.offBook();
+ const frame=document.createElement('iframe');document.body.append(frame);
+ const newChapter=frame.contentDocument!,text=newChapter.createElement('p');newChapter.body.append(text);
+ owned.push(f.input.bind(newChapter));
+ for(const x of [43,30,25,14,8,5,3]){f.settings.time+=20;expect(f.send(x,0,{clientX:514,clientY:322},text)).toBe(true);}
+ expect(f.onTurn.mock.calls).toEqual([[1]]);
+ f.settings.time+=90;f.send(23,0,{clientX:514,clientY:322},text);
+ f.settings.time+=16;f.send(33,0,{clientX:514,clientY:322},text);
+ expect(f.onTurn.mock.calls).toEqual([[1],[1]]);
+});

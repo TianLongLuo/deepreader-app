@@ -44,6 +44,7 @@ export function verifiedDictionaryLemma(surface:string, language:Language, defin
 
 // Simplify the small grammatical vocabulary only, never the target headword.
 const han:Record<string,string>={稱:'称',單:'单',數:'数',複:'复',陽:'阳',陰:'阴',時:'时',現:'现',過:'过',來:'来',將:'将',陳:'陈',虛:'虚',擬:'拟',條:'条',詞:'词',簡:'简',動:'动',與:'与',級:'级',較:'较',變:'变',態:'态'};
+const simplifyFormLabel=(label:string)=>label.replace(/[稱單數複陽陰時現過來將陳虛擬條詞簡動與級較變態]/g,ch=>han[ch]);
 const zhEsPerson = /^第[一二三]人称(?:\/第[一二三]人称)?(?:单数|复数)(?:voseo)?(?:(?:现在时(?:\/简单过去时)?|简单过去时|过去未完成时|将来时)(?:直陈式|虚拟式)|条件式|命令式)$/;
 const zhEsForm = /^(?:(?:阴性|阳性)(?:单数|复数)|复数|过去(?:时)?分词|动名词)$/;
 // These labels are grammar only. After a colon accept only the attested
@@ -72,7 +73,7 @@ export function verifiedChineseGlossLemma(surface:string, language:Language, def
   const match=/^(?:(?:n|v|vt|vi|adj|adv|pron|det|num)\.\s*)?([\p{Script=Latin}\p{M}'-]+)\s*的\s*([^\n。]+)[。.]?$/u.exec(gloss);
   if(!match)return;
   const [,word,suffix]=match;
-  const form=suffix.replace(/\.$/,'').replace(/[稱單數複陽陰時現過來將陳虛擬條詞簡動與級較變態]/g,ch=>han[ch]);
+  const form=simplifyFormLabel(suffix.replace(/\.$/,''));
   if(language==='en' && (form==='比较级'||form==='最高级') && !plausibleDegree(surface,word,form==='最高级'))return;
   if(language==='es'?zhEsForm.test(form)||zhEsPerson.test(form)||zhEsApocope.test(form):zhEnForm.test(form))return word;
  });
@@ -103,4 +104,20 @@ export function separateChineseApocopeGloss(surface:string,language:Language,glo
  const formNote=lemma+'的'+form,definition=quoted.trim();
  if(!/\p{Script=Han}/u.test(definition)||verifiedChineseGlossLemma(surface,language,[formNote])!==lemma) return;
  return {definition,formNote};
+}
+
+
+/** Parse one already attested Spanish relation without globally picking a lemma.
+ * Never treat lexical text, an apocope, or letters alone as a synonym. */
+export function spanishFormReference(surface:string,gloss:string,language:'en'|'zh'){
+ const lemma=(language==='zh'?verifiedChineseGlossLemma:verifiedDictionaryLemma)(surface,'es',[gloss]);
+ if(!lemma)return;
+ const raw=normalize(gloss.trim());
+ const label=language==='zh'
+  ?simplifyFormLabel(raw.slice(raw.indexOf('的')+1).trim().replace(/[。.]$/,''))
+  :raw.replace(/^\([^()]{1,100}\)\s+/,'').split(' of ')[0];
+ const nominal=language==='zh'?/^(?:(?:阴性|阳性)(?:单数|复数)|复数)$/.test(label):esNominalForm.test(label);
+ const verb=language==='zh'?zhEsPerson.test(label)||/^(?:过去(?:时)?分词|动名词)$/.test(label):esVerbForm.test(label);
+ if(!nominal&&!verb)return;
+ return {lemma,label,kind:verb?'verb' as const:'nominal' as const};
 }
