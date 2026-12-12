@@ -1,3 +1,5 @@
+import { OPENAI_URL, verifyOpenAIModel, OpenAIInputError } from '@/server/ai/openai.provider';
+import { resolveDeepSeekModel } from '@/server/ai/deepseek-config';
 import fs from 'fs/promises';
 import path from 'path';
 import { decrypt, encrypt, maskApiKey } from '@/lib/crypto';
@@ -14,9 +16,13 @@ const DEFAULT_GEMINI_MODEL = 'gemini-3-flash-preview';
 const BUILT_IN_DEEPSEEK_API_KEY_ENCRYPTED = null;
 const BUILT_IN_DEEPSEEK_API_KEY_PREVIEW = null;
 
-export type GlobalAIProviderKey = 'deepseek' | 'gemini' | 'mimo';
+export type GlobalAIProviderKey = 'deepseek' | 'gemini' | 'mimo' | 'openai';
 
 type StoredAppConfig = {
+  globalOpenaiApiKeyEncrypted: string | null;
+  globalOpenaiApiKeyPreview: string | null;
+  globalOpenaiModel: string;
+  globalDeepseekModel: string;
   globalMimoApiKeyEncrypted: string | null;
   globalMimoApiKeyPreview: string | null;
   globalMimoModel: string;
@@ -35,6 +41,10 @@ type StoredAppConfig = {
 export type PublicAppConfig = Pick<StoredAppConfig, 'allowRegistrations'>;
 
 export type AdminAppConfig = {
+  hasGlobalOpenaiApiKey: boolean;
+  globalOpenaiApiKeyPreview: string | null;
+  globalOpenaiModel: string;
+  globalDeepseekModel: string;
   hasGlobalMimoApiKey: boolean;
   globalMimoApiKeyPreview: string | null;
   globalMimoModel: string;
@@ -58,6 +68,10 @@ export type UserAIAccess = {
 };
 
 const DEFAULT_CONFIG: StoredAppConfig = {
+  globalOpenaiApiKeyEncrypted: null,
+  globalOpenaiApiKeyPreview: null,
+  globalOpenaiModel: '',
+  globalDeepseekModel: DEFAULT_DEEPSEEK_MODEL,
   globalMimoApiKeyEncrypted: null,
   globalMimoApiKeyPreview: null,
   globalMimoModel: DEFAULT_MIMO_MODEL,
@@ -96,11 +110,15 @@ async function ensureConfigFile() {
 
 export class AppConfigService {
   private normalizeProvider(value: unknown): GlobalAIProviderKey {
-    return value === 'mimo' ? 'mimo' : value === 'gemini' ? 'gemini' : 'deepseek';
+    return value === 'openai' ? value : value === 'mimo' ? 'mimo' : value === 'gemini' ? 'gemini' : 'deepseek';
   }
 
   private normalizeConfig(parsed: Partial<StoredAppConfig>): StoredAppConfig {
     return {
+      globalOpenaiApiKeyEncrypted: parsed.globalOpenaiApiKeyEncrypted || null,
+      globalOpenaiApiKeyPreview: parsed.globalOpenaiApiKeyPreview || null,
+      globalOpenaiModel: parsed.globalOpenaiModel?.trim() || '',
+      globalDeepseekModel: resolveDeepSeekModel(parsed.globalDeepseekModel),
       globalMimoApiKeyEncrypted: parsed.globalMimoApiKeyEncrypted || null,
       globalMimoApiKeyPreview: parsed.globalMimoApiKeyPreview || null,
       globalMimoModel: parsed.globalMimoModel?.trim() || DEFAULT_MIMO_MODEL,
@@ -172,6 +190,10 @@ export class AppConfigService {
   async getAdminConfig(): Promise<AdminAppConfig> {
     const config = await this.getConfig();
     return {
+      hasGlobalOpenaiApiKey: Boolean(config.globalOpenaiApiKeyEncrypted),
+      globalOpenaiApiKeyPreview: config.globalOpenaiApiKeyPreview,
+      globalOpenaiModel: config.globalOpenaiModel,
+      globalDeepseekModel: config.globalDeepseekModel,
       hasGlobalMimoApiKey: Boolean(config.globalMimoApiKeyEncrypted),
       globalMimoApiKeyPreview: config.globalMimoApiKeyPreview,
       globalMimoModel: config.globalMimoModel,
@@ -192,7 +214,7 @@ export class AppConfigService {
     const config = snapshot ?? await this.getConfig();
     const isPrimaryAdmin = this.isPrimaryAdminEmail(email);
     const selectedProviderHasKey =
-      config.globalAiProvider === 'mimo' ? Boolean(config.globalMimoApiKeyEncrypted) : config.globalAiProvider === 'gemini'
+      config.globalAiProvider === 'openai' ? Boolean(config.globalOpenaiApiKeyEncrypted) : config.globalAiProvider === 'mimo' ? Boolean(config.globalMimoApiKeyEncrypted) : config.globalAiProvider === 'gemini'
         ? Boolean(config.globalGeminiApiKeyEncrypted)
         : Boolean(config.globalDeepseekApiKeyEncrypted);
 
@@ -202,15 +224,16 @@ export class AppConfigService {
       canUseSharedGlobalAi:
         selectedProviderHasKey &&
         (isPrimaryAdmin || config.shareGlobalDeepSeekWithUsers),
-      hasGlobalDeepseekApiKey:
-        config.globalAiProvider === 'mimo' ? Boolean(config.globalMimoApiKeyEncrypted) : config.globalAiProvider === 'gemini'
-          ? Boolean(config.globalGeminiApiKeyEncrypted)
-          : Boolean(config.globalDeepseekApiKeyEncrypted),
+      hasGlobalDeepseekApiKey: selectedProviderHasKey,
     };
   }
 
   async updateConfig(input: {
     allowRegistrations?: boolean;
+    globalOpenaiApiKey?:string;
+    clearGlobalOpenaiApiKey?:boolean;
+    globalOpenaiModel?:string;
+    globalDeepseekModel?:string;
     globalAiProvider?: GlobalAIProviderKey;
     shareGlobalDeepSeekWithUsers?: boolean;
     allowUserAiSettings?: boolean;
@@ -246,6 +269,25 @@ export class AppConfigService {
       nextConfig.allowUserAiSettings = input.allowUserAiSettings;
     }
 
+    if(input.globalDeepseekModel?.trim()) nextConfig.globalDeepseekModel=resolveDeepSeekModel(input.globalDeepseekModel);
+    if(input.clearGlobalOpenaiApiKey){
+      nextConfig.globalOpenaiApiKeyEncrypted=null;
+      nextConfig.globalOpenaiApiKeyPreview=null;
+      nextConfig.globalOpenaiModel='';
+    } else if(input.globalOpenaiApiKey?.trim() || input.globalOpenaiModel!==undefined || input.globalAiProvider==='openai'){
+      const key=input.globalOpenaiApiKey?.trim() || (current.globalOpenaiApiKeyEncrypted && decrypt(current.globalOpenaiApiKeyEncrypted));
+      if(!key)throw new OpenAIInputError('请先填写 OpenAI API Key。');
+      const model=(input.globalOpenaiModel??current.globalOpenaiModel).trim();
+      await verifyOpenAIModel(key,model);
+      // Another administrator may have updated sharing while the catalog was loading.
+      if(JSON.stringify(current)!==JSON.stringify(await this.getConfig()))
+        throw new OpenAIInputError('后台配置已更改，请刷新后再保存。');
+      nextConfig.globalOpenaiModel=model;
+      if(input.globalOpenaiApiKey?.trim()){
+        nextConfig.globalOpenaiApiKeyEncrypted=encrypt(key);
+        nextConfig.globalOpenaiApiKeyPreview=maskApiKey(key);
+      }
+    }
     if (input.clearGlobalDeepseekApiKey) {
       nextConfig.globalDeepseekApiKeyEncrypted = null;
       nextConfig.globalDeepseekApiKeyPreview = null;
@@ -293,6 +335,10 @@ export class AppConfigService {
     const configPath = await ensureConfigFile();
     await fs.writeFile(configPath, JSON.stringify(nextConfig, null, 2), 'utf8');
     return {
+      hasGlobalOpenaiApiKey: Boolean(nextConfig.globalOpenaiApiKeyEncrypted),
+      globalOpenaiApiKeyPreview: nextConfig.globalOpenaiApiKeyPreview,
+      globalOpenaiModel: nextConfig.globalOpenaiModel,
+      globalDeepseekModel: nextConfig.globalDeepseekModel,
       hasGlobalMimoApiKey: Boolean(nextConfig.globalMimoApiKeyEncrypted),
       globalMimoApiKeyPreview: nextConfig.globalMimoApiKeyPreview,
       globalMimoModel: nextConfig.globalMimoModel,
@@ -317,6 +363,10 @@ export class AppConfigService {
   } | null> {
     const config = snapshot ?? await this.getConfig();
 
+    if (config.globalAiProvider === 'openai') {
+      if (!config.globalOpenaiApiKeyEncrypted || !config.globalOpenaiModel) return null;
+      return {providerKey:'openai',apiKey:decrypt(config.globalOpenaiApiKeyEncrypted),model:config.globalOpenaiModel,baseUrl:OPENAI_URL};
+    }
     if (config.globalAiProvider === 'mimo') {
       if (!config.globalMimoApiKeyEncrypted) return null;
       return {providerKey:'mimo', apiKey:decrypt(config.globalMimoApiKeyEncrypted), baseUrl:validateMimoBaseUrl(config.globalMimoBaseUrl), model:config.globalMimoModel};
@@ -342,7 +392,7 @@ export class AppConfigService {
       providerKey: 'deepseek',
       apiKey: decrypt(config.globalDeepseekApiKeyEncrypted),
       baseUrl: DEFAULT_DEEPSEEK_BASE_URL,
-      model: DEFAULT_DEEPSEEK_MODEL,
+      model: config.globalDeepseekModel,
     };
   }
 
@@ -360,7 +410,7 @@ export class AppConfigService {
     return {
       apiKey: decrypt(config.globalDeepseekApiKeyEncrypted),
       baseUrl: DEFAULT_DEEPSEEK_BASE_URL,
-      model: DEFAULT_DEEPSEEK_MODEL,
+      model: config.globalDeepseekModel,
     };
   }
 }

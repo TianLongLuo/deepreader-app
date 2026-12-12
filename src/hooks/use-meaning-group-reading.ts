@@ -14,7 +14,7 @@ import {createMeaningResultCache} from '@/components/reader/meaning-result-cache
 import {partitionMeaningWindow,intersectsReadingRect,type MeaningUnitRef} from '@/components/reader/meaning-window';
 import type {ReadingFlow,ReadingWindowGeometry,ViewportRect} from '@/components/reader/reading-flow';
 const empty:MeaningGroupStatus={pending:0,ready:0,failed:0,blocked:false,deferred:0,retryAt:null,prefetchPending:0,prefetchReady:0,pauseReason:null};
-type Input={root:RefObject<HTMLDivElement|null>;documentId:string;userId:string;language:'en'|'es';enabled:boolean;ready:boolean;flow:ReadingFlow;theme:'light'|'dark'|'sepia';lowSaturation?:boolean;aiEpoch:string;budget:ReturnType<typeof createReaderAIClientBudget>;geometry:()=>ReadingWindowGeometry|null;subscribeGeometry:(refresh:()=>void)=>()=>void;locationFor?:(source:MeaningTextSource,range:Range)=>string|null};
+type Input={root:RefObject<HTMLDivElement|null>;documentId:string;userId:string;language:'en'|'es';enabled:boolean;ready:boolean;flow:ReadingFlow;theme:'light'|'dark'|'sepia';lowSaturation?:boolean;groupStyle?:import('./use-reader-store').GroupStyle;aiEpoch:string;budget:ReturnType<typeof createReaderAIClientBudget>;geometry:()=>ReadingWindowGeometry|null;subscribeGeometry:(refresh:()=>void)=>()=>void;locationFor?:(source:MeaningTextSource,range:Range)=>string|null};
 type Unit={source:MeaningTextSource;range:Range;unit:MeaningUnitRef;doc:Document};
 export function useMeaningGroupReading(input:Input){
  const current=useRef(input);current.current=input;
@@ -93,7 +93,7 @@ export function useMeaningGroupReading(input:Input){
    for(const unit of w.visible)if(unit.location&&queue.get(unit.key))exposures.add({location:unit.location,sourceText:unit.text});
    const all=[...w.visible,...w.neighborhood.map(n=>n.unit)],signature=JSON.stringify(all.map(u=>[u.sourceId,u.key,Boolean(queue.get(u.key)),prefixes.get(u.key)?.value?.groups.length??0]));
    if(dirty||signature!==lastSignature){
-    for(const doc of docs.keys())paintMeaningHighlights(doc,all.flatMap(unit=>{const entry=entries.get(unit.sourceId),result=queue.get(unit.key)??prefixes.get(unit.key)?.value;return entry?.doc===doc&&result?[{source:entry.source,result,offset:unit.start}]:[];}),current.current.theme,current.current.lowSaturation);
+    for(const doc of docs.keys())paintMeaningHighlights(doc,all.flatMap(unit=>{const entry=entries.get(unit.sourceId),result=queue.get(unit.key)??prefixes.get(unit.key)?.value;return entry?.doc===doc&&result?[{source:entry.source,result,offset:unit.start}]:[];}),current.current.theme,current.current.lowSaturation,current.current.groupStyle);
     dirty=false;lastSignature=signature;
    }
    const next={...queue.status(),unsupported,skipped};setState(old=>JSON.stringify(old)===JSON.stringify(next)?old:next);
@@ -104,6 +104,6 @@ export function useMeaningGroupReading(input:Input){
   refresh();const timer=window.setInterval(refresh,400);
   return()=>{disposed=true;window.clearInterval(timer);window.cancelAnimationFrame(raf);unsubscribe();container.removeEventListener('scroll',notify,true);container.removeEventListener('load',notify,true);window.removeEventListener('resize',notify);window.removeEventListener('online',notify);window.removeEventListener('offline',notify);container.ownerDocument.removeEventListener('visibilitychange',notify);queue.dispose();exposures.dispose();controls.current={refresh:()=>{},retry:()=>{}};for(const [doc,watched] of docs){watched.observer.disconnect();watched.off();watched.projectionOff?.();clearMeaningHighlights(doc);}};
  },[scope,input.root,input.budget]);
- useEffect(()=>controls.current.refresh(),[input.enabled,input.ready,input.flow,input.theme,input.lowSaturation]);
+ useEffect(()=>controls.current.refresh(),[input.enabled,input.ready,input.flow,input.theme,input.lowSaturation,input.groupStyle]);
  return {...state,retry:()=>controls.current.retry()};
 }

@@ -1,15 +1,21 @@
 'use client';
 
 import { useState, useTransition, type ReactNode } from 'react';
+import {signalReadingAISettingsChanged} from '@/lib/reading-ai-epoch';
+import OpenAIConnection from '@/components/settings/openai-connection';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 type ConsoleSnapshot = {
   adminConfig: {
     allowRegistrations: boolean;
-    globalAiProvider: 'deepseek' | 'gemini' | 'mimo';
+    globalAiProvider: 'deepseek' | 'gemini' | 'mimo' | 'openai';
     shareGlobalDeepSeekWithUsers: boolean;
     allowUserAiSettings: boolean;
+    globalOpenaiModel?:string;
+    globalDeepseekModel?:string;
+    hasGlobalOpenaiApiKey?:boolean;
+    globalOpenaiApiKeyPreview?:string|null;
     hasGlobalDeepseekApiKey: boolean;
     globalDeepseekApiKeyPreview: string | null;
     hasGlobalGeminiApiKey: boolean;
@@ -59,6 +65,7 @@ export default function DracConsolePanel({
   initialSnapshot: ConsoleSnapshot;
 }) {
   const [snapshot, setSnapshot] = useState(initialSnapshot);
+  const [deepseekModel,setDeepseekModel]=useState(initialSnapshot.adminConfig.globalDeepseekModel||'deepseek-v4-flash');
   const [globalDeepseekApiKeyDraft, setGlobalDeepseekApiKeyDraft] = useState('');
   const [globalGeminiApiKeyDraft, setGlobalGeminiApiKeyDraft] = useState('');
   const [globalGeminiModelDraft, setGlobalGeminiModelDraft] = useState(
@@ -76,9 +83,13 @@ export default function DracConsolePanel({
   const handleConfigUpdate = (
     update: {
       allowRegistrations?: boolean;
-      globalAiProvider?: 'deepseek' | 'gemini' | 'mimo';
+      globalAiProvider?: 'deepseek' | 'gemini' | 'mimo' | 'openai';
       shareGlobalDeepSeekWithUsers?: boolean;
       allowUserAiSettings?: boolean;
+      globalOpenaiApiKey?:string;
+      globalOpenaiModel?:string;
+      clearGlobalOpenaiApiKey?:boolean;
+      globalDeepseekModel?:string;
       globalDeepseekApiKey?: string;
       clearGlobalDeepseekApiKey?: boolean;
       globalGeminiApiKey?: string;
@@ -115,6 +126,7 @@ export default function DracConsolePanel({
           ...current,
           adminConfig: payload,
         }));
+        if(Object.keys(update).some(k=>k!=='allowRegistrations'))signalReadingAISettingsChanged('global-ai');
         afterSuccess?.();
         } catch { setError(fallbackError); }
       });
@@ -208,7 +220,7 @@ export default function DracConsolePanel({
         />
         <StatCard
           label="当前 AI"
-          value={snapshot.adminConfig.globalAiProvider === 'mimo' ? 'MiMo' : snapshot.adminConfig.globalAiProvider === 'gemini' ? 'Gemini' : 'DeepSeek'}
+          value={snapshot.adminConfig.globalAiProvider === 'openai' ? 'OpenAI' : snapshot.adminConfig.globalAiProvider === 'mimo' ? 'MiMo' : snapshot.adminConfig.globalAiProvider === 'gemini' ? 'Gemini' : 'DeepSeek'}
         />
         <StatCard
           label="个人 AI 配置权限"
@@ -259,7 +271,7 @@ export default function DracConsolePanel({
 
         <ConfigCard
           title="共享 AI 服务"
-          description="选择共享的 AI 服务。启用共享后，全局配置优先于个人配置。"
+          description="选择共享服务。已启用的读者个人配置优先，切换不会清除其他密钥。管理员如要跟随这里的选择，请在个人设置取消「优先使用个人模型」。"
         >
           <div className="space-y-4">
             <div className="space-y-2">
@@ -273,7 +285,7 @@ export default function DracConsolePanel({
                     {
                       globalAiProvider: event.target.value as
                         | 'deepseek'
-                        | 'gemini' | 'mimo',
+                        | 'gemini' | 'mimo' | 'openai',
                     },
                     '共享服务更新失败'
                   )
@@ -282,7 +294,8 @@ export default function DracConsolePanel({
                 className="h-11 w-full rounded-2xl border border-border bg-card px-4 text-sm text-foreground"
               >
                 <option value="mimo">MiMo / Token Plan</option>
-                <option value="deepseek">DeepSeek Chat</option>
+                <option value="deepseek">DeepSeek · {snapshot.adminConfig.globalDeepseekModel||'deepseek-v4-flash'}</option>
+                <option value="openai" disabled={!snapshot.adminConfig.hasGlobalOpenaiApiKey}>OpenAI · {snapshot.adminConfig.globalOpenaiModel||'请先配置密钥'}</option>
                   <option value="gemini">Gemini 3 Flash</option>
               </select>
             </div>
@@ -320,10 +333,18 @@ export default function DracConsolePanel({
               </Button>
             </div>
 
+            <section className="space-y-3 border-t border-border pt-4">
+              <h3 className="font-semibold">共享 OpenAI</h3>
+              <p className="text-xs text-muted-foreground">密钥加密保存。启用时沿用上方的共享开关，费用由该密钥所属项目承担。</p>
+              <OpenAIConnection key={snapshot.adminConfig.globalOpenaiApiKeyPreview||'empty'} scope="global"
+                preview={snapshot.adminConfig.globalOpenaiApiKeyPreview} savedModel={snapshot.adminConfig.globalOpenaiModel}
+                disabled={isPending} onSave={(model,key,done)=>handleConfigUpdate({globalAiProvider:'openai',globalOpenaiModel:model,globalOpenaiApiKey:key||undefined},'保存 OpenAI 失败',done)}
+                onClear={()=>{if(window.confirm('清除共享 OpenAI 密钥？如正在使用，请先切换服务。'))handleConfigUpdate({clearGlobalOpenaiApiKey:true},'清除失败');}}/>
+            </section>
             <div className="space-y-3 border-t border-border pt-4">
               <div role="status" className="space-y-1 rounded-2xl border border-border bg-card p-3 text-sm">
                 <p>MiMo 密钥：{snapshot.adminConfig.hasGlobalMimoApiKey ? '已保存' : '未保存'}</p>
-                <p>当前活动服务：{snapshot.adminConfig.globalAiProvider === 'mimo' ? 'MiMo' : snapshot.adminConfig.globalAiProvider === 'gemini' ? 'Gemini' : 'DeepSeek'}</p>
+                <p>当前活动服务：{snapshot.adminConfig.globalAiProvider === 'openai' ? 'OpenAI' : snapshot.adminConfig.globalAiProvider === 'mimo' ? 'MiMo' : snapshot.adminConfig.globalAiProvider === 'gemini' ? 'Gemini' : 'DeepSeek'}</p>
                 <p>全局 AI 共享：{snapshot.adminConfig.shareGlobalDeepSeekWithUsers ? '已开启' : '已关闭'}</p>
                 {!snapshot.adminConfig.shareGlobalDeepSeekWithUsers && <p className="text-muted-foreground">共享关闭时，普通用户无法使用此全局 MiMo 配置。保存并启用不会自动打开共享。</p>}
                 {snapshot.adminConfig.globalAiProvider !== 'mimo' && <p className="text-muted-foreground">已保存或测试成功不代表前端使用 MiMo；请保存并启用 MiMo。</p>}
@@ -357,6 +378,10 @@ export default function DracConsolePanel({
               <label className="text-sm font-semibold text-foreground">
                 全局 DeepSeek 密钥
               </label>
+              <select aria-label="共享 DeepSeek 模型" value={deepseekModel} onChange={e=>setDeepseekModel(e.target.value)} className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm">
+                <option value="deepseek-v4-flash">deepseek-v4-flash</option>
+                <option value="deepseek-v4-pro">deepseek-v4-pro</option>
+              </select>
               <Input
                 type="password"
                 value={globalDeepseekApiKeyDraft}
@@ -377,18 +402,19 @@ export default function DracConsolePanel({
 
             <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
               <Button
-                disabled={isPending || globalDeepseekApiKeyDraft.trim().length === 0}
+                disabled={isPending || (!globalDeepseekApiKeyDraft.trim()&&!snapshot.adminConfig.hasGlobalDeepseekApiKey)}
                 onClick={() =>
                   handleConfigUpdate(
                     {
                       globalDeepseekApiKey: globalDeepseekApiKeyDraft,
+                      globalDeepseekModel:deepseekModel,globalAiProvider:'deepseek',
                     },
                     '保存 DeepSeek 密钥失败',
                     () => setGlobalDeepseekApiKeyDraft('')
                   )
                 }
               >
-                Apply DeepSeek Key
+                保存并启用 DeepSeek
               </Button>
               <Button
                 variant="outline"

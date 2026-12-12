@@ -1,3 +1,4 @@
+import { OpenAIInputError } from '@/server/ai/openai.provider';
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
 import { AISettingsInputError, aiSettingsService } from '@/server/config/ai-settings.service';
@@ -53,14 +54,12 @@ export async function PUT(req: Request) {
 
     return NextResponse.json(updated);
   } catch (error) {
-    if (error instanceof AISettingsInputError) {
+    if (error instanceof AISettingsInputError || error instanceof OpenAIInputError) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
     if (error instanceof Error && error.name === 'ZodError') {
-      console.error('Validation Error Details:', JSON.stringify(error, null, 2));
-      return NextResponse.json({ error: 'Validation Error', details: error }, { status: 400 });
+      return NextResponse.json({error:'请检查模型、密钥与高级参数。'}, {status:400});
     }
-    console.error('Save Settings Error:', error);
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    return NextResponse.json({error:'保存设置失败，请稍后重试。'}, {status:500});
   }
 }

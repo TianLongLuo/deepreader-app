@@ -1,5 +1,6 @@
 'use client';
 
+import OpenAIConnection from './openai-connection';
 import {signalReadingAISettingsChanged} from '@/lib/reading-ai-epoch';
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useDraft } from '@/hooks/use-draft';
@@ -9,7 +10,10 @@ import { Button } from '@/components/ui/button';
 import { AIProviderSettings } from '@/types/ai';
 
 type AISettingsFormData = AIProviderSettings & { maskedApiKeyPreview?: string };
-type AISettingsFormProps = { initialData: Partial<AISettingsFormData>; userId: string };
+type AISettingsFormProps = {
+  saved?:Record<'deepseek'|'openai',Partial<AISettingsFormData>>;
+  isAdmin?:boolean;
+  initialData: Partial<AISettingsFormData>; userId: string };
 const defaultValues: AISettingsFormData = {
     providerKey: 'deepseek',
     isEnabled: true,
@@ -32,9 +36,53 @@ const defaultValues: AISettingsFormData = {
 
 export default function AISettingsForm(props: AISettingsFormProps) {
   // An account change also drops in-memory credentials and old test results.
-  return <AISettingsFormFields key={props.userId} {...props} />;
+  return <ProviderSettings key={props.userId} {...props}/>;
 }
-function AISettingsFormFields({ initialData,userId }: AISettingsFormProps) {
+function ProviderSettings({initialData,userId,saved,isAdmin}:AISettingsFormProps){
+  const [active,setActive]=useState(initialData);
+  const [choice,choose]=useState(initialData.providerKey==='openai'?'openai':'deepseek');
+  const [profiles,setProfiles]=useState(saved??{openai:{},deepseek:initialData});
+  const [saving,setSaving]=useState(false);
+  const [failure,setFailure]=useState('');
+  const [personal,setPersonal]=useState(initialData.priority===-1||!initialData.providerKey);
+  const priority=isAdmin&&personal?-1:0;
+  function savedSettings(data:Partial<AISettingsFormData>){
+    setActive(data);
+    if(data.providerKey)setProfiles(p=>({...p,[data.providerKey!]:data}));
+  }
+  async function saveOpenai(model:string,apiKey:string,done:()=>void){
+    setSaving(true);setFailure('');
+    try{
+      const res=await fetch('/api/settings/ai',{method:'PUT',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({...defaultValues,maxTokens:8192,timeoutMs:120000,retryCount:1,...profiles.openai,
+          providerKey:'openai',isEnabled:true,isDefault:true,priority,model,baseUrl:'https://api.openai.com/v1',apiKey})});
+      const data=await res.json();
+      if(!res.ok) throw new Error(data.error||'保存失败');
+      savedSettings(data);signalReadingAISettingsChanged(userId);done();
+    }catch(e){setFailure(e instanceof Error?e.message:'保存失败');}finally{setSaving(false);}
+  }
+  return <div className="space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="inline-flex rounded-xl bg-muted p-1" role="group" aria-label="个人 AI 服务">
+        {['DeepSeek','OpenAI'].map(name=><button key={name} disabled={saving} aria-pressed={choice===name.toLowerCase()}
+          className="min-h-10 rounded-lg px-5 text-sm font-medium aria-pressed:bg-card aria-pressed:shadow-sm"
+          onClick={()=>{choose(name.toLowerCase());setFailure('');}}>{name}</button>)}
+      </div>
+      <span className="text-sm text-muted-foreground">{active.model?'个人配置 · '+active.model:'尚未配置个人模型'}</span>
+    </div>
+    {isAdmin&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={personal} disabled={saving} onChange={e=>setPersonal(e.target.checked)}/>保存后优先使用个人模型，不影响后台共享模型</label>}
+    {choice==='openai'?<Card>
+      <CardHeader><CardTitle>OpenAI 连接</CardTitle><CardDescription>密钥加密保存。切换服务时保留原来的 DeepSeek 配置。</CardDescription></CardHeader>
+      <CardContent>
+        <OpenAIConnection scope="personal" preview={profiles.openai.maskedApiKeyPreview} savedModel={profiles.openai.model} disabled={saving} onSave={saveOpenai}/>
+        {failure&&<p className="mt-2 text-sm text-destructive" role="alert">{failure}</p>}
+      </CardContent>
+    </Card>:<AISettingsFormFields userId={userId} initialData={profiles.deepseek} priority={priority} onSaved={savedSettings} onSaving={setSaving}/>}
+  </div>;
+}
+function AISettingsFormFields({ initialData,userId,priority,onSaved,onSaving }: AISettingsFormProps & {
+  priority:number; onSaved:(value:Partial<AISettingsFormData>)=>void; onSaving:(value:boolean)=>void;
+}) {
   const [saveError,setSaveError]=useState('');
   const [loading, setLoading] = useState(false);
   const [testLoading, setTestLoading] = useState(false);
@@ -42,7 +90,7 @@ function AISettingsFormFields({ initialData,userId }: AISettingsFormProps) {
   const [saveSuccess, setSaveSuccess] = useState(false);
 
   const mergedInitialData = useMemo(() => ({ ...defaultValues, ...initialData, apiKey: '' }), [initialData]);
-  const sanitizeDraft = useCallback((value: AISettingsFormData) => ({ ...mergedInitialData, ...value, apiKey: '' }), [mergedInitialData]);
+  const sanitizeDraft = useCallback((value: AISettingsFormData) => ({ ...mergedInitialData, ...value, providerKey:'deepseek', apiKey: '' }), [mergedInitialData]);
 
   const formKey = `ai_settings_draft:${userId}`;
   const { draft, hasDraft, updateDraft, discardDraft } = useDraft(formKey, mergedInitialData, sanitizeDraft);
@@ -90,13 +138,13 @@ function AISettingsFormFields({ initialData,userId }: AISettingsFormProps) {
   };
 
   const handleSave = async () => {
-    setLoading(true);setSaveError('');
+    onSaving(true);setLoading(true);setSaveError('');
     setSaveSuccess(false);
     try {
       const res = await fetch('/api/settings/ai', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(draft),
+        body: JSON.stringify({...draft,providerKey:'deepseek',isDefault:true,isEnabled:true,priority}),
       });
 
       const data = await res.json();
@@ -105,18 +153,19 @@ function AISettingsFormFields({ initialData,userId }: AISettingsFormProps) {
       // Update local storage but drop the apiKey since it's saved
       // The server save succeeded; blocked draft storage must not misreport it as failure.
       try{updateDraft({ ...draft, apiKey: '', maskedApiKeyPreview: data.maskedApiKeyPreview });}catch{}
+      onSaved(data);
       signalReadingAISettingsChanged(userId);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch (e) {
       setSaveError('保存失败：'+(e as Error).message);
     } finally {
-      setLoading(false);
+      setLoading(false);onSaving(false);
     }
   };
 
   return (
-    <div className="relative z-10 space-y-6">
+    <fieldset disabled={loading} className="relative z-10 min-w-0 space-y-6">
       {hasDraft && draft.apiKey === '' && !saveSuccess && (
         <div className="flex items-center justify-between rounded-2xl border border-border bg-muted p-4 text-sm font-semibold text-muted-foreground">
           <span>你有尚未保存的本地草稿。</span>
@@ -156,11 +205,12 @@ function AISettingsFormFields({ initialData,userId }: AISettingsFormProps) {
             <div className="space-y-2">
               <label className="text-sm font-semibold text-foreground">模型名称</label>
               <Input
-                name="model"
+                name="model" list="deepseek-models"
                 value={draft.model || ''}
                 onChange={handleChange}
                 placeholder="deepseek-v4-flash"
               />
+              <datalist id="deepseek-models"><option value="deepseek-v4-flash"/><option value="deepseek-v4-pro"/></datalist>
             </div>
             <div className="space-y-2">
               <label className="text-sm font-semibold text-foreground">超时（毫秒）</label>
@@ -237,6 +287,6 @@ function AISettingsFormFields({ initialData,userId }: AISettingsFormProps) {
           </Button>
         </CardFooter>
       </Card>
-    </div>
+    </fieldset>
   );
 }

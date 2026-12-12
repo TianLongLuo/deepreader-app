@@ -15,14 +15,19 @@ export function meaningRanges(source:MeaningTextSource,result:MeaningGroupResult
  const groupRanges=mapped.groups.map(span=>projectedRanges(sourceRange(source,span.start,span.end)));
  return {groups:groupRanges.flat(),groupRanges,verbs:mapped.verbs.flatMap(span=>projectedRanges(sourceRange(source,span.start,span.end)))};
 }
-export function paintMeaningHighlights(doc:Document,entries:Array<{source:MeaningTextSource;result:MeaningGroupResult;offset:number}>,theme:'light'|'dark'|'sepia',lowSaturation=false){
+export function paintMeaningHighlights(doc:Document,entries:Array<{source:MeaningTextSource;result:MeaningGroupResult;offset:number}>,theme:'light'|'dark'|'sepia',lowSaturation=false,mode:import('@/hooks/use-reader-store').GroupStyle='color'){
  const win=doc.defaultView as HighlightWindow|null;if(!supportsMeaningHighlights(doc)||!win?.Highlight||!win.CSS?.highlights)return;
  const buckets:Range[][]=[[],[],[],[]];
- for(const entry of entries){const mapped=meaningRanges(entry.source,entry.result,entry.offset);if(!mapped)continue;mapped.groupRanges.forEach((ranges,i)=>buckets[i%3].push(...ranges));mapped.verbs.forEach(r=>buckets[3].push(r));}
+ for(const entry of entries){const mapped=meaningRanges(entry.source,entry.result,entry.offset);if(!mapped)continue;mapped.groupRanges.forEach((ranges,i)=>buckets[i%(mode==="color"?3:2)].push(...ranges));if(mode==="color")mapped.verbs.forEach(r=>buckets[3].push(r));}
  let style=doc.querySelector<HTMLStyleElement>('style[data-reader-meaning-style]');
  if(!style){style=doc.createElement('style');style.dataset.readerMeaningStyle='true';doc.head.appendChild(style);}
  const palette=meaningPalette(theme,lowSaturation);
- const css=palette.backgrounds.map((color,i)=>`::highlight(${names[i]}){background-color:${color};color:${palette.foreground};}`).join('')+`::highlight(reader-meaning-verb){color:${palette.verb};}`;
+ const muted=theme==='dark'?'#b5b5b5':theme==='sepia'?'#706650':'#666666';
+ const css=mode==='mono'
+   ? '::highlight(reader-meaning-0){color:'+palette.foreground+'}::highlight(reader-meaning-1){color:'+muted+'}'
+   : mode==='underline'
+   ? '::highlight(reader-meaning-0){text-decoration:underline solid '+muted+'}::highlight(reader-meaning-1){text-decoration:underline dotted '+muted+'}'
+   : palette.backgrounds.map((color,i)=>`::highlight(${names[i]}){background-color:${color};color:${palette.foreground};}`).join('')+`::highlight(reader-meaning-verb){color:${palette.verb};}`;
  if(style.textContent!==css)style.textContent=css;
  names.forEach((name,i)=>{if(!buckets[i].length){win.CSS!.highlights!.delete(name);return;}const h=new win.Highlight!(...buckets[i]);h.priority=i===3?-5:-10;win.CSS!.highlights!.set(name,h);});
 }

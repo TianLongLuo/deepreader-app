@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { encrypt, decrypt, maskApiKey } from '@/lib/crypto';
 import { createChildLogger } from '@/lib/logger';
+import { OpenAIProvider, OPENAI_URL, verifyOpenAIModel } from '../ai/openai.provider';
 import { DeepSeekProvider } from '../ai/deepseek.provider';
 import {
   DEFAULT_DEEPSEEK_BASE_URL,
@@ -39,9 +40,9 @@ export class AISettingsService {
   /**
    * Get AI settings for a workspace (masked API key).
    */
-  async getSettings(workspaceId: string): Promise<AISettingsDTO | null> {
+  async getSettings(workspaceId: string, providerKey?: 'openai'|'deepseek'): Promise<AISettingsDTO | null> {
     const config = await prisma.aIProviderConfig.findFirst({
-      where: { workspaceId },
+      where: { workspaceId, providerKey },
       orderBy: [{ isDefault: 'desc' }, { priority: 'asc' }],
     });
 
@@ -55,8 +56,9 @@ export class AISettingsService {
    */
   async saveSettings(
     workspaceId: string,
-    settings: AIProviderSettings
+    settings: Partial<AIProviderSettings> & {providerKey:string}
   ): Promise<AISettingsDTO> {
+    if(!['deepseek','openai'].includes(settings.providerKey))throw new AISettingsInputError('请选择有效的 AI 服务');
     const existing = await prisma.aIProviderConfig.findUnique({
       where: {
         workspaceId_providerKey: {
@@ -67,11 +69,11 @@ export class AISettingsService {
     });
 
     const isDeepSeek = settings.providerKey === 'deepseek';
-    if (isDeepSeek && settings.timeoutMs !== undefined
+    if (settings.timeoutMs !== undefined
       && (!Number.isInteger(settings.timeoutMs) || settings.timeoutMs < 1 || settings.timeoutMs > MAX_AI_TIMEOUT_MS)) {
       throw new AISettingsInputError('超时时间须为正整数毫秒数');
     }
-    const baseUrl = isDeepSeek ? normalizeDeepSeekBaseUrl(settings.baseUrl ?? existing?.baseUrl) : settings.baseUrl || DEFAULT_DEEPSEEK_BASE_URL;
+    const baseUrl = isDeepSeek ? normalizeDeepSeekBaseUrl(settings.baseUrl ?? existing?.baseUrl) : OPENAI_URL;
     const newKey = settings.apiKey?.trim();
     let encryptedApiKey: string;
     let maskedPreview: string;
@@ -88,15 +90,14 @@ export class AISettingsService {
       throw new AISettingsInputError('请填写 API Key');
     }
 
+    const model=isDeepSeek?resolveDeepSeekModel(settings.model??existing?.model):(settings.model??existing?.model??'').trim();
+    if(!isDeepSeek) await verifyOpenAIModel(newKey||decrypt(encryptedApiKey),model);
     const data = {
       isEnabled: settings.isEnabled,
       baseUrl,
       encryptedApiKey,
       maskedApiKeyPreview: maskedPreview,
-      model:
-        settings.providerKey === 'deepseek'
-          ? resolveDeepSeekModel(settings.model ?? existing?.model)
-          : settings.model,
+      model,
       temperature: settings.temperature,
       maxTokens: settings.maxTokens,
       topP: settings.topP,
@@ -107,21 +108,21 @@ export class AISettingsService {
       saveRawResponse: settings.saveRawResponse,
       saveRequestInput: settings.saveRequestInput,
       cacheEnabled: settings.cacheEnabled,
-      isDefault: settings.isDefault ?? true,
-      priority: settings.priority ?? 0,
+      isDefault: settings.isDefault ?? existing?.isDefault ?? true,
+      priority: settings.priority===-1 ? -1 : settings.priority===undefined ? existing?.priority??0 : 0,
     };
 
-    const result = existing
-      ? await prisma.aIProviderConfig.update({
-          where: { id: existing.id },
-          data,
-        })
-      : await prisma.aIProviderConfig.create({
-          data: {
-            ...data,
-            workspaceId,
-            providerKey: settings.providerKey,
-          },
+    // Keep both secrets, but commit the active choice and its config atomically.
+    const result = existing && settings.isDefault===undefined
+      ? await prisma.aIProviderConfig.update({where:{id:existing.id},data})
+      : await prisma.$transaction(async tx=>{
+          if(data.isDefault) await tx.aIProviderConfig.updateMany({
+            where:{workspaceId,providerKey:{not:settings.providerKey}}, data:{isDefault:false},
+          });
+          return tx.aIProviderConfig.upsert({
+            where:{workspaceId_providerKey:{workspaceId,providerKey:settings.providerKey}},
+            create:{...data,workspaceId,providerKey:settings.providerKey},update:data,
+          });
         });
 
     log.info(
@@ -146,7 +147,7 @@ export class AISettingsService {
   }> {
     const newKey = settings?.apiKey?.trim();
     const config = await prisma.aIProviderConfig.findFirst({
-      where: { workspaceId, providerKey: 'deepseek' },
+      where: { workspaceId, providerKey: settings?.providerKey??'deepseek' },
       orderBy: [{ isDefault: 'desc' }, { priority: 'asc' }],
     });
 
@@ -159,6 +160,13 @@ export class AISettingsService {
       };
     }
 
+    if(settings?.providerKey==='openai'){
+      const provider=new OpenAIProvider({
+        apiKey:newKey||decrypt(config!.encryptedApiKey), model:settings.model||config?.model||'',
+        temperature:0.3, maxTokens:256, timeoutMs:settings.timeoutMs??30000,retryCount:0,
+      });
+      return {...await provider.testConnection(),testedAt:new Date().toISOString()};
+    }
     // A blank key means retain the saved credential, not the entire old configuration.
     const baseUrl = normalizeDeepSeekBaseUrl(settings?.baseUrl ?? config?.baseUrl);
     const model = resolveDeepSeekModel(settings?.model ?? config?.model ?? DEFAULT_DEEPSEEK_MODEL);

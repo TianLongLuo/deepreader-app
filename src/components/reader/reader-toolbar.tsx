@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import {libraryDisplayTitle} from '@/components/documents/library-model';
 import {useCallback, useEffect, useId, useRef, useState, type ReactNode} from 'react';
-import {ArrowLeft, BookmarkPlus, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, List, Maximize2, Minimize2, NotebookPen, Search, X} from 'lucide-react';
+import {ArrowLeft, BookmarkPlus, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, List, Maximize2, Minimize2, MessageCircle, NotebookPen, Search, X} from 'lucide-react';
 
 type ChromeAction = 'toggle' | 'show' | 'hide';
 const chromeEvent = 'deepreader:reading-controls';
@@ -192,6 +192,7 @@ export default function ReaderToolbar({
           </> : <div>
             <button type="button" className={menuAction} disabled={bookmarkDisabled} onClick={()=>perform(onBookmark)}><BookmarkPlus aria-hidden="true"/>添加书签</button>
             {onUtility && <>
+              <button type="button" className={menuAction} onClick={()=>perform(()=>onUtility('ai'))}><MessageCircle aria-hidden="true"/>问 AI</button>
               <button type="button" className={menuAction} onClick={()=>perform(()=>onUtility('search'))}><Search aria-hidden="true"/>书内搜索</button>
               <button type="button" className={menuAction} onClick={()=>perform(()=>onUtility('notes'))}><NotebookPen aria-hidden="true"/>划线与 AI 阅读</button>
             </>}

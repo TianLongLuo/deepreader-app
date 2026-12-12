@@ -54,7 +54,7 @@ export class DracConsoleService {
           },
         }),
         prisma.paragraphExplanation.count({
-          where: { provider: { in: ['deepseek', 'gemini'] }, status: 'COMPLETED' },
+          where: { provider: { in: ['deepseek', 'gemini', 'mimo', 'openai'] }, status: 'COMPLETED' },
         }),
         appConfigService.getAdminConfig(),
       ]);
@@ -63,7 +63,7 @@ export class DracConsoleService {
       users.map(async (user) => {
         const deepseekCalls = await prisma.paragraphExplanation.count({
           where: {
-            provider: { in: ['deepseek', 'gemini'] },
+            provider: { in: ['deepseek', 'gemini', 'mimo', 'openai'] },
             status: 'COMPLETED',
             paragraph: {
               document: {

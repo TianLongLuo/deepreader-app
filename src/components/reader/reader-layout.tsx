@@ -9,6 +9,7 @@ import {wordLookupOccurrenceOffset} from './word-lookup-occurrence';
 import {originalText,originalRange,projectionFor,projectedRanges,readOriginalSelection} from './original-text';
 import {collectMeaningSources,sourceRange,type MeaningTextSource} from './meaning-text-source';
 import {findEpubSourceElement,occurrenceId,type Occurrence} from './source-position';
+import {currentChapter} from './current-chapter';
 import {EpubCFI} from 'epubjs';
 import {epubSourceAnchor} from './epub-source-anchor';
 import {canFlipPointer} from './flip-pointer-guard';
@@ -900,9 +901,11 @@ function resolveNavigationTarget(
     return target;
   }
 
-  const section = rendition?.book?.section(target);
+  if(target.startsWith('#'))return rendition?.book?.section(target)?.href||target;
+  const fragment = target.includes('#') ? target.slice(target.indexOf('#')) : '';
+  const section = rendition?.book?.section(target.split('#')[0]);
   if (section?.href) {
-    return section.href;
+    return section.href.split('#')[0] + fragment;
   }
 
   const normalizedTarget = normalizeHrefKey(target);
@@ -922,7 +925,7 @@ function resolveNavigationTarget(
   });
 
   if (matchingSection?.href) {
-    return matchingSection.href;
+    return matchingSection.href.split('#')[0] + fragment;
   }
 
   return target;
@@ -1002,7 +1005,7 @@ export default function ReaderLayout({
 }) {
   const {
     theme,
-    sourceLanguage,meaningGroupReading,setMeaningGroupReading,meaningGroupLowSaturation,setMeaningGroupLowSaturation,
+    sourceLanguage,groupStyle,meaningGroupReading,setMeaningGroupReading,meaningGroupLowSaturation,setMeaningGroupLowSaturation,
     setSourceLanguage,
     fontSize, lineHeight,
     explanationPanelWidth,
@@ -1078,6 +1081,28 @@ export default function ReaderLayout({
   });
   const [tocItems, setTocItems] = useState<TocItem[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [activeChapter,setActiveChapter] = useState<TocItem | null>(null);
+  const requestedChapter=useRef<string | undefined>(undefined);
+  const tocScroll = useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    const rendition = renditionRef.current;
+    if (!drawerOpen || !rendition?.book || !tocItems.length) return;
+    const book = rendition.book;
+    const items = flattenToc(tocItems);
+    setActiveChapter(currentChapter(items, progressRef.current.location||location, epubContentsRef.current, target => {
+      const path = resolveNavigationTarget(rendition, target);
+      return book.section(path.split('#')[0])?.index;
+    },sessionRef.current?.port.geometry()?.visible,requestedChapter.current));
+  },[drawerOpen, location, readingReady, tocItems]);
+  useLayoutEffect(()=>{
+    const list=tocScroll.current;
+    const row=list?.querySelector<HTMLElement>('[aria-current="location"]');
+    if (list && row) {
+      const target=row.getBoundingClientRect(), frame=list.getBoundingClientRect();
+      if (target.top<frame.top || target.bottom>frame.bottom)
+        list.scrollTop+=target.top-frame.top-(frame.height-target.height)/2;
+    }
+  },[activeChapter,drawerOpen]);
   const addBookmarkButton = useRef<HTMLButtonElement>(null);
   const [immersive, setImmersive] = useState(false);
   const [pdfPageJumpValue, setPdfPageJumpValue] = useState('');
@@ -1138,7 +1163,7 @@ export default function ReaderLayout({
   const notifyGeometry=useCallback(()=>{geometryListeners.current.forEach(refresh=>refresh());},[]);
   const subscribeGeometry=useCallback((refresh:()=>void)=>{geometryListeners.current.add(refresh);return()=>{geometryListeners.current.delete(refresh);};},[]);
   const meaningGeometry=useCallback(()=>{if(document.fileType==='EPUB')return sessionRef.current?.port.geometry()??null;const body=containerRef.current?.querySelector('[data-reading-body]')?.getBoundingClientRect(),scroll=containerRef.current?.querySelector('[data-pdf-text-scroll]')?.getBoundingClientRect();if(!body)return null;return readingWindowGeometry({flow:'vertical',readingRect:body,browserRect:{left:0,top:0,right:window.innerWidth,bottom:window.innerHeight},scrollRect:scroll});},[document.fileType]);
-  const meaningGroups=useMeaningGroupReading({root:containerRef,documentId:document.id,userId:currentUser.id,language:sourceLanguage,enabled:meaningGroupReading&&(document.fileType==='EPUB'||pdfViewMode==='text'),ready:readingReady,flow:document.fileType==='PDF'?'vertical':fixedLayout?'paginated':flow,aiEpoch,budget:aiBudget,geometry:meaningGeometry,subscribeGeometry,theme,lowSaturation:meaningGroupLowSaturation,locationFor:meaningLocationFor});
+  const meaningGroups=useMeaningGroupReading({root:containerRef,documentId:document.id,userId:currentUser.id,language:sourceLanguage,enabled:meaningGroupReading&&(document.fileType==='EPUB'||pdfViewMode==='text'),ready:readingReady,flow:document.fileType==='PDF'?'vertical':fixedLayout?'paginated':flow,aiEpoch,budget:aiBudget,geometry:meaningGeometry,subscribeGeometry,theme,lowSaturation:meaningGroupLowSaturation,groupStyle,locationFor:meaningLocationFor});
   const bilingualPreference=useBilingualPreference(currentUser.id,document.id);
   const supportsBilingual=document.fileType==='EPUB'?!fixedLayout:document.fileType==='PDF'&&pdfViewMode==='text';
   const bilingualEnabled=supportsBilingual&&bilingualPreference.choice==='on';
@@ -2206,7 +2231,7 @@ export default function ReaderLayout({
       bookmarkLocation = pdfTarget.location;
       suggestedLabel = pdfTarget.label || suggestedLabel;
     } else if (typeof location === 'string' && document.fileType === 'EPUB') {
-      const tocMatch = flattenToc(tocItems).find(
+      const tocMatch = (drawerOpen && activeChapter) || flattenToc(tocItems).find(
         (item) =>
           location.includes(item.href) ||
           item.href.includes(location.split('#')[0] ?? location)
@@ -2233,7 +2258,7 @@ export default function ReaderLayout({
     getVisiblePdfBookmarkTarget,
     location,
     selectedParagraph?.text,
-    tocItems,
+    tocItems, activeChapter, drawerOpen,
     userBookmarks,
     saveReadingEntry,
   ]);
@@ -2244,6 +2269,7 @@ export default function ReaderLayout({
       return;
     }
 
+    requestedChapter.current=normalizedTarget.includes('#')?normalizedTarget:undefined;
     const resolvedTarget = resolveNavigationTarget(renditionRef.current, normalizedTarget);
 
     setDrawerOpen(false);
@@ -2579,7 +2605,7 @@ export default function ReaderLayout({
                 </button>
               </div>
 
-              <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">
+              <div ref={tocScroll} className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">
                 {document.fileType === 'EPUB' ? (
                   <div className="pt-4">
                     <div className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-foreground ">
@@ -2588,9 +2614,10 @@ export default function ReaderLayout({
                     </div>
                     <div className="space-y-1">
                       {tocItems.length > 0 ? (
-                        tocItems.map((item) => (
+                        tocItems.map((item,index) => (
                           <TocTree
-                            key={item.href}
+                            key={index+item.href}
+                            active={activeChapter}
                             item={item}
                             depth={0}
                             onSelect={jumpToLocation}
@@ -2676,7 +2703,11 @@ export default function ReaderLayout({
       <PersonalNotebookPanel key={JSON.stringify([currentUser.workspaceId,currentUser.id])} ownerKey={JSON.stringify([currentUser.workspaceId,currentUser.id])} userId={currentUser.id} open={notebookOpen}
         getContext={()=>visibleNoteContext(containerRef.current,document.fileType==='EPUB'?'epub':pdfViewMode==='text'?'pdf-text':'pdf-original',currentPdfPage)} quote={toolSelection?.text}
         onClose={()=>{setNotebookOpen(false);requestReaderChrome('show');requestAnimationFrame(()=>containerRef.current?.querySelector<HTMLButtonElement>('[aria-controls="reader-notebook"]')?.focus({preventScroll:true}));}}/>
-      {<ReaderUtilities open={utilityOpen} onClose={()=>setUtilityOpen(false)}><ReadingTools paragraphAnalysis={supportsGroups?{checked:readingPreferences.preferences.paragraphAnalysis,paused:effectiveFlip,onChange:readingPreferences.setParagraphAnalysis}:undefined} initialTab={utilityTab} documentId={document.id} selection={toolSelection} open={utilityOpen} embedded onOpen={()=>{setShowDetailed(false);setToolsOpen(true);}} onClose={()=>setUtilityOpen(false)} entries={entries} onSave={saveReadingEntry}
+      {<ReaderUtilities open={utilityOpen} onClose={()=>setUtilityOpen(false)}><ReadingTools getPageSelection={()=>{
+          const text=visibleNoteContext(containerRef.current,document.fileType==='EPUB'?'epub':pdfViewMode==='text'?'pdf-text':'pdf-original',currentPdfPage);
+          const position=document.fileType==='EPUB'?progressRef.current.location:getVisiblePdfBookmarkTarget()?.location;
+          return text?{text,location:position||''}:null;
+        }} paragraphAnalysis={supportsGroups?{checked:readingPreferences.preferences.paragraphAnalysis,paused:effectiveFlip,onChange:readingPreferences.setParagraphAnalysis}:undefined} initialTab={utilityTab} documentId={document.id} selection={toolSelection} open={utilityOpen} embedded onOpen={()=>{setShowDetailed(false);setToolsOpen(true);}} onClose={()=>setUtilityOpen(false)} entries={entries} onSave={saveReadingEntry}
         onDelete={deleteReadingEntry}
         onJump={jumpReading} onDetailed={!paragraphAnalysisActive?undefined:()=>{if(!analysisRef.current)return;if(toolSelection)setSelectedParagraph({key:toolSelection.location,text:toolSelection.text,preferredPanelSide:'right',anchorY:100,paragraphBounds:{left:24,top:80,right:320,bottom:160}});setToolsOpen(false);setShowDetailed(true);}} onRestoreSelection={setToolSelection}
         onQuote={quote=>{const content=epubContentsRef.current.find(c=>originalText(c.document.body).includes(quote));if(content){const node=Array.from(content.document.querySelectorAll('p,li')).find(e=>originalText(e).includes(quote));node?.scrollIntoView({block:'center'});if(node) {(node as HTMLElement).style.backgroundColor='rgba(0,122,255,.15)';}}else{const paragraph=pdfTextState.paragraphs.find(p=>p.text.includes(quote));if(paragraph)jumpToPdfBookmark(getPdfSelectionKey(document.id,paragraph.id));}}}/></ReaderUtilities>}
@@ -2861,10 +2892,12 @@ export default function ReaderLayout({
 }
 
 function TocTree({
+  active,
   item,
   depth,
   onSelect,
 }: {
+  active: TocItem | null;
   item: TocItem;
   depth: number;
   onSelect: (href: string) => void;
@@ -2874,14 +2907,17 @@ function TocTree({
       <button
         type="button"
         onClick={() => onSelect(item.href)}
-        className="block w-full rounded-xl px-3 py-2 text-left text-sm transition-colors hover:bg-muted "
+        aria-current={active===item?'location':undefined}
+        className={'flex min-h-10 w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm transition-colors '+(active===item?'bg-primary/10 font-semibold text-primary':item.subitems&&active&&flattenToc(item.subitems).includes(active)?'font-semibold text-primary':'hover:bg-muted')}
         style={{ paddingLeft: `${12 + depth * 16}px` }}
       >
-        {item.label}
+        <span className="min-w-0 flex-1 break-words">{item.label}</span>
+        {active===item&&<span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-current"/>}
       </button>
-      {item.subitems?.map((subitem) => (
+      {item.subitems?.map((subitem,index) => (
         <TocTree
-          key={subitem.href}
+          key={index+subitem.href}
+          active={active}
           item={subitem}
           depth={depth + 1}
           onSelect={onSelect}

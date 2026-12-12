@@ -3,7 +3,10 @@ import { getStudyLanguage, type StudyLanguage } from '@/components/reader/study-
 import { create } from 'zustand';
 import { persist,createJSONStorage } from 'zustand/middleware';
 
+export type GroupStyle = 'color' | 'mono' | 'underline';
 type ReaderState = {
+  groupStyle: GroupStyle;
+  setGroupStyle:(style:GroupStyle)=>void;
   meaningGroupReading:boolean;
   meaningGroupLowSaturation:boolean;
   setMeaningGroupLowSaturation:(value:boolean)=>void;
@@ -44,6 +47,8 @@ type ReaderState = {
 export const useReaderStore = create<ReaderState>()(
   persist(
     (set, get) => ({
+      groupStyle:'color',
+      setGroupStyle:groupStyle=>set({groupStyle}),
       meaningGroupLowSaturation:false,
       setMeaningGroupLowSaturation:meaningGroupLowSaturation=>set({meaningGroupLowSaturation}),
       meaningGroupReading:false,
@@ -83,7 +88,7 @@ export const useReaderStore = create<ReaderState>()(
     }),
     {
       name: 'reader-preferences',
-      merge:(saved,current)=>{const value=saved&&typeof saved==='object'?saved as Partial<ReaderState>:{};return {...current,...value,meaningGroupLowSaturation:value.meaningGroupLowSaturation===true,theme:resolveReaderTheme(value),themeExplicit:value.themeExplicit===true||(!('themeExplicit' in value)&&['light','dark','sepia'].includes(String(value.theme)))};},
+      merge:(saved,current)=>{const value=saved&&typeof saved==='object'?saved as Partial<ReaderState>:{};return {...current,...value,groupStyle:value.groupStyle==='mono'||value.groupStyle==='underline'?value.groupStyle:'color',meaningGroupLowSaturation:value.meaningGroupLowSaturation===true,theme:resolveReaderTheme(value),themeExplicit:value.themeExplicit===true||(!('themeExplicit' in value)&&['light','dark','sepia'].includes(String(value.theme)))};},
       storage:createJSONStorage(()=>({getItem:key=>{try{return localStorage.getItem(key);}catch{return null;}},setItem:(key,value)=>{try{localStorage.setItem(key,value);}catch{}},removeItem:key=>{try{localStorage.removeItem(key);}catch{}}})),
     }
   )

@@ -5,6 +5,7 @@ import { appConfigService } from '@/server/app-config/app-config.service';
 import { z } from 'zod';
 
 const testRequestSchema = z.object({
+  providerKey:z.enum(['deepseek','openai']).optional(),
   apiKey: z.string().optional(),
   baseUrl: z.string().optional(),
   model: z.string().optional(),

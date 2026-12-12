@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma';
 import { decrypt, hashSettings } from '@/lib/crypto';
 import { createChildLogger } from '@/lib/logger';
 import { AIProviderInterface } from '@/types/ai';
+import { OpenAIProvider } from './openai.provider';
 import { DeepSeekProvider } from './deepseek.provider';
 import { GeminiProvider } from './gemini.provider';
 import { MimoProvider } from './mimo.provider';
@@ -35,6 +36,7 @@ const GLOBAL_DEEPSEEK_DEFAULTS = {
   cacheEnabled: true,
 } as const;
 
+const GLOBAL_OPENAI_DEFAULTS = {...GLOBAL_DEEPSEEK_DEFAULTS,maxTokens:8192,timeoutMs:120000,retryCount:1};
 const GLOBAL_GEMINI_DEFAULTS = {
   providerKey: 'gemini',
   baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
@@ -135,8 +137,9 @@ export class AIConfigResolver {
       : null;
     // A connection test uses the reader's own settings; real calls must select
     // those same settings, not an unrelated shared key or admin fallback.
-    const prefersPersonalConfig = Boolean(workspaceConfigAllowed && !aiAccess.isPrimaryAdmin);
+    const prefersPersonalConfig = Boolean(workspaceConfigAllowed && (!aiAccess.isPrimaryAdmin || workspaceConfigAllowed.priority===-1));
     const selectedProviderHasGlobalKey =
+      appConfig.globalAiProvider === 'openai' ? Boolean(appConfig.globalOpenaiApiKeyEncrypted) :
       appConfig.globalAiProvider === 'mimo'
         ? Boolean(appConfig.globalMimoApiKeyEncrypted)
         : appConfig.globalAiProvider === 'gemini'
@@ -147,7 +150,7 @@ export class AIConfigResolver {
       (aiAccess.isPrimaryAdmin || appConfig.shareGlobalDeepSeekWithUsers);
     const shouldForceGlobalConfig = !prefersPersonalConfig && Boolean(
       (appConfig.shareGlobalDeepSeekWithUsers && selectedProviderHasGlobalKey) ||
-      (appConfig.globalAiProvider === 'mimo' &&
+      ((appConfig.globalAiProvider === 'mimo' || appConfig.globalAiProvider==='openai') &&
         (appConfig.shareGlobalDeepSeekWithUsers || aiAccess.isPrimaryAdmin))
     );
     // The fallback account is irrelevant when a personal/global provider was
@@ -180,6 +183,8 @@ export class AIConfigResolver {
             return prisma.aIProviderConfig.findFirst({
               where: {
                 workspaceId: adminWorkspaceId,
+                // A personal OpenAI key is never an implicit site-wide credential.
+                providerKey: {not:'openai'}, priority: {gte:0},
                 isEnabled: true,
               },
               orderBy: [{ isDefault: 'desc' }, { priority: 'asc' }],
@@ -194,6 +199,7 @@ export class AIConfigResolver {
       }
 
       const defaults =
+        globalConfig.providerKey === 'openai' ? GLOBAL_OPENAI_DEFAULTS :
         globalConfig.providerKey === 'mimo'
           ? GLOBAL_MIMO_DEFAULTS
           : globalConfig.providerKey === 'gemini'
@@ -284,6 +290,7 @@ export class AIConfigResolver {
       }
 
       const defaults =
+        globalConfig.providerKey === 'openai' ? GLOBAL_OPENAI_DEFAULTS :
         globalConfig.providerKey === 'mimo'
           ? GLOBAL_MIMO_DEFAULTS
           : globalConfig.providerKey === 'gemini'
@@ -381,6 +388,8 @@ export class AIConfigResolver {
     }
   ): AIProviderInterface {
     switch (providerKey) {
+      case 'openai':
+        return new OpenAIProvider(config);
       case 'deepseek':
         return new DeepSeekProvider(config);
       case 'gemini':

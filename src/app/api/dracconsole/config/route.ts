@@ -1,3 +1,4 @@
+import {OpenAIInputError} from '@/server/ai/openai.provider';
 import { assertSameOrigin } from '@/lib/auth-guard';
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth';
@@ -7,7 +8,7 @@ import {
 } from '@/server/app-config/app-config.service';
 
 function parseGlobalAIProvider(value: unknown): GlobalAIProviderKey | undefined {
-  return value === 'deepseek' || value === 'gemini' || value === 'mimo' ? value : undefined;
+  return value === 'openai' || value === 'deepseek' || value === 'gemini' || value === 'mimo' ? value : undefined;
 }
 
 export async function GET() {
@@ -26,6 +27,10 @@ export async function POST(req: Request) {
     await requireAdmin();
     const body = (await req.json()) as {
       allowRegistrations?: unknown;
+      globalOpenaiApiKey?:unknown;
+      clearGlobalOpenaiApiKey?:unknown;
+      globalOpenaiModel?:unknown;
+      globalDeepseekModel?:unknown;
       globalAiProvider?: unknown;
       shareGlobalDeepSeekWithUsers?: unknown;
       allowUserAiSettings?: unknown;
@@ -44,6 +49,10 @@ export async function POST(req: Request) {
         typeof body.allowRegistrations === 'boolean'
           ? body.allowRegistrations
           : undefined,
+      globalOpenaiApiKey:typeof body.globalOpenaiApiKey==='string'?body.globalOpenaiApiKey:undefined,
+      clearGlobalOpenaiApiKey:body.clearGlobalOpenaiApiKey===true,
+      globalOpenaiModel:typeof body.globalOpenaiModel==='string'?body.globalOpenaiModel:undefined,
+      globalDeepseekModel:typeof body.globalDeepseekModel==='string'?body.globalDeepseekModel:undefined,
       globalAiProvider: parseGlobalAIProvider(body.globalAiProvider),
       globalMimoApiKey: typeof body.globalMimoApiKey === 'string' ? body.globalMimoApiKey : undefined,
       clearGlobalMimoApiKey: typeof body.clearGlobalMimoApiKey === 'boolean' ? body.clearGlobalMimoApiKey : undefined,
@@ -80,6 +89,7 @@ export async function POST(req: Request) {
     });
     return NextResponse.json(nextConfig);
   } catch (error) {
+    if(error instanceof OpenAIInputError)return NextResponse.json({error:error.message},{status:400});
     return NextResponse.json({ error: (error as Error).message }, { status: 403 });
   }
 }

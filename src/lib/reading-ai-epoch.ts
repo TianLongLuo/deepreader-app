@@ -14,8 +14,8 @@ export function signalReadingAISettingsChanged(userId:string){
 export function useReadingAIEpoch(userId:string):string{
  const subscribe=useCallback((listener:()=>void)=>{
   const entry=entryFor(userId);entry.listeners.add(listener);
-  const receive=(payload:unknown)=>{const p=payload as {userId?:unknown;epoch?:unknown};if(p?.userId===userId&&valid(p.epoch))publish(userId,p.epoch);};
-  const event=(e:Event)=>receive((e as CustomEvent).detail),storage=(e:StorageEvent)=>{if(e.key===key(userId)&&valid(e.newValue))publish(userId,e.newValue);};
+  const receive=(payload:unknown)=>{const p=payload as {userId?:unknown;epoch?:unknown};if((p?.userId===userId||p?.userId==="global-ai")&&valid(p.epoch))publish(userId,p.epoch);};
+  const event=(e:Event)=>receive((e as CustomEvent).detail),storage=(e:StorageEvent)=>{if((e.key===key(userId)||e.key===key("global-ai"))&&valid(e.newValue))publish(userId,e.newValue);};
   window.addEventListener(EVENT,event);window.addEventListener('storage',storage);
   let channel:BroadcastChannel|undefined;try{channel=new BroadcastChannel(CHANNEL);channel.addEventListener('message',e=>receive(e.data));}catch{}
   return()=>{entry.listeners.delete(listener);window.removeEventListener(EVENT,event);window.removeEventListener('storage',storage);channel?.close();};
