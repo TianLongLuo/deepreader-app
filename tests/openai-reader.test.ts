@@ -73,7 +73,7 @@ it('retains both personal credentials, uses the selected one and ignores an Open
   await aiSettingsService.saveSettings('w',{...config,apiKey:''});
   expect((await aiConfigResolver.resolve('w','user@example.test')).providerKey).toBe('deepseek');
   const res=await POST(new Request('http://localhost',{method:'POST',body:JSON.stringify({scope:'personal'})}));
-  expect(await res.json()).toEqual({models:[model]});
+  expect(await res.json()).toEqual({models:[model],otherModels:expect.arrayContaining(['text-embedding-3-small','gpt-image-1','gpt-4o-mini-tts'])});
   expect(m.fetch.mock.calls.at(-1)![1].headers.Authorization).toBe('Bearer example-key');
 });
 it('streams plain text with a split UTF-8 codepoint and rejects broken streams',async()=>{
@@ -89,4 +89,54 @@ it('streams plain text with a split UTF-8 codepoint and rejects broken streams',
   const body=JSON.parse(m.fetch.mock.calls[0][1].body);
   expect(body.max_completion_tokens).toBe(140);expect(body.response_format).toBeUndefined();
   m.fetch.mockResolvedValueOnce(send(message));await expect(run()).rejects.toThrow(/中断/);
+});
+
+it('exposes the full project catalog, including snapshots, fine-tunes and unfamiliar model names',async()=>{
+  const ids=['gpt-5-pro','gpt-5.2-codex','o3-pro','gpt-3.5-turbo','gpt-4o-2024-08-06','chatgpt-4o-latest','future-text-alias','ft:gpt-4o-mini:org:audio:abc'];
+  const others=['text-embedding-3-small','gpt-audio','gpt-image-1','dall-e-3','gpt-realtime','tts-1','omni-moderation-latest','whisper-1','gpt-live-1.1'];
+  const catalog=()=>Response.json({data:[...ids,...others,...ids].map(id=>({id}))});
+  const req=(testModel?:string)=>new Request('http://localhost',{method:'POST',body:JSON.stringify({scope:'global',apiKey:'example-key',testModel})});
+  m.fetch.mockResolvedValueOnce(catalog());
+  const data=await (await POST(req())).json();
+  expect(data.models.sort()).toEqual(ids.sort());
+  expect(data.otherModels.sort()).toEqual(others.sort());
+  for(const id of ['gpt-image-1','missing']){
+    m.fetch.mockResolvedValueOnce(catalog());
+    expect((await POST(req(id))).status).toBe(400);
+  }
+  expect(m.fetch).toHaveBeenCalledTimes(3);
+  expect(m.fetch.mock.calls.every(([url])=>url.endsWith('/models'))).toBe(true);
+});
+
+it('saves a Responses-only model, routes requests and reads only assistant output, never reasoning',async()=>{
+  const pro='gpt-5-pro';
+  m.fetch.mockResolvedValueOnce(Response.json({data:[{id:pro}]}));
+  await appConfigService.updateConfig({globalAiProvider:'openai',globalOpenaiApiKey:'example-key',globalOpenaiModel:pro});
+  const {provider}=await aiConfigResolver.resolve('w','reader@example.test');
+  const output=[{type:'reasoning',summary:[{text:'secret'}]},{type:'message',role:'assistant',content:[{type:'output_text',text:'{"answer":"月份"}'}]}];
+  m.fetch.mockResolvedValueOnce(Response.json({status:'completed',output,usage:{input_tokens:4,output_tokens:6,total_tokens:10}}));
+  const ask={systemPrompt:'Return JSON',userPrompt:'meses',maxTokens:140};
+  expect(await provider.complete(ask)).toMatchObject({model:pro,content:'{"answer":"月份"}',usage:{promptTokens:4,completionTokens:6,totalTokens:10}});
+  const [url,opts]=m.fetch.mock.calls.at(-1)!;
+  expect(url).toBe('https://api.openai.com/v1/responses');
+  expect(JSON.parse(opts.body)).toEqual({model:pro,store:false,stream:false,instructions:'Return JSON',input:'meses',max_output_tokens:1024});
+  m.fetch.mockResolvedValueOnce(Response.json({status:'incomplete',output}));
+  await expect(provider.complete(ask)).rejects.toThrow(/未完成/);
+});
+
+it('handles split Responses SSE, ignores non-output events, and requires successful completion',async()=>{
+  const provider=new OpenAIProvider({...fixture,model:'gpt-5-codex'});
+  const read=async(end:string)=>{
+    const events=['event: response.created','data: {"type":"response.created"}','data: {"type":"response.reasoning_summary_text.delta","delta":"secret"}','data: {"type":"response.output_text.delta","delta":"月份"}',end];
+    const bytes=new TextEncoder().encode(events.join('\r\n\r\n')+'\r\n\r\n');
+    const cut=bytes.indexOf(230)+1;
+    m.fetch.mockResolvedValueOnce(new Response(new ReadableStream({start(c){c.enqueue(bytes.slice(0,cut));c.enqueue(bytes.slice(cut));c.close();}}),{headers:{'content-type':'text/event-stream'}}));
+    let text='';
+    for await(const chunk of provider.stream({systemPrompt:'explain',userPrompt:'meses',responseFormat:'text'}))text+=chunk.content;
+    return text;
+  };
+  expect(await read('data: {"type":"response.completed","response":{"status":"completed"}}')).toBe('月份');
+  await expect(read('data: {"type":"response.incomplete"}')).rejects.toThrow(/不完整/);
+  await expect(read('data: [DONE]')).rejects.toThrow(/中断/);
+  expect(m.fetch.mock.calls[0][0]).toBe('https://api.openai.com/v1/responses');
 });

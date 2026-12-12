@@ -75,3 +75,22 @@ it('loads model options from the supplied key, switches providers and does not s
   expect(screen.getByDisplayValue('existing')).toBeTruthy();
   expect(JSON.stringify({...localStorage})).not.toContain('demo-only-key');
 });
+
+it('searches all OpenAI model families and prevents activating a hidden or specialized model',async()=>{
+  const post=vi.fn(async()=>Response.json({models:['gpt-4.1','gpt-5-pro'],otherModels:['gpt-image-1']}));
+  vi.stubGlobal('fetch',post);
+  render(<AISettingsForm initialData={{providerKey:'openai'}} saved={{deepseek:{},openai:{model:'gpt-4.1',maskedApiKeyPreview:'masked'}}} userId="reader"/>);
+  const search=await screen.findByLabelText('搜索 OpenAI 模型');
+  const save=screen.getByRole('button',{name:'保存并启用 OpenAI'}) as HTMLButtonElement;
+  expect(screen.getByText(/共 3 个模型 · 2 个阅读候选/)).toBeTruthy();
+  fireEvent.change(search,{target:{value:'image'}});
+  expect((screen.getByRole('option',{name:'gpt-image-1'}) as HTMLOptionElement).disabled).toBe(true);
+  expect(save.disabled).toBe(true);
+  fireEvent.change(search,{target:{value:'PRO'}});
+  expect(screen.getByText('匹配 1 / 3 个模型')).toBeTruthy();
+  expect(screen.queryByRole('option',{name:'gpt-4.1'})).toBeNull();
+  fireEvent.change(screen.getByLabelText('对话模型'),{target:{value:'gpt-5-pro'}});
+  expect(screen.getByDisplayValue('gpt-5-pro')).toBeTruthy();
+  expect(save.disabled).toBe(false);
+  expect(post).toHaveBeenCalledTimes(1);
+});

@@ -5,7 +5,7 @@ import { assertSameOrigin } from '@/lib/auth-guard';
 import { decrypt } from '@/lib/crypto';
 import { prisma } from '@/lib/prisma';
 import { appConfigService } from '@/server/app-config/app-config.service';
-import { listOpenAIModels, OpenAIInputError, OpenAIProvider } from '@/server/ai/openai.provider';
+import { isChatModel, listOpenAICatalog, OpenAIInputError, OpenAIProvider } from '@/server/ai/openai.provider';
 
 const payload=z.object({
   scope:z.enum(['personal','global']),
@@ -39,13 +39,14 @@ export async function POST(req: Request){
       }
     }
     if(!key)return fail('请填写 OpenAI API Key。');
-    const models=await listOpenAIModels(key,req.signal);
+    const catalog=await listOpenAICatalog(key,req.signal);
+    const models=catalog.filter(isChatModel);
     if(testModel){
       if(!models.includes(testModel))return fail('请重新选择模型。');
       const test=await new OpenAIProvider({model:testModel,apiKey:key,timeoutMs:30000,maxTokens:256,retryCount:0,temperature:0.3}).testConnection();
       return NextResponse.json(test,{status:test.success?200:400});
     }
-    return NextResponse.json({models},{headers:{'Cache-Control':'private, no-store'}});
+    return NextResponse.json({models,otherModels:catalog.filter(id=>!isChatModel(id))},{headers:{'Cache-Control':'private, no-store'}});
   }catch(error){
     if(error instanceof OpenAIInputError)return fail(error.message);
     return fail('请检查登录状态和 AI 设置权限。',403);
